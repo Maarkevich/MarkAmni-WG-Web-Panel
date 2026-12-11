@@ -210,7 +210,7 @@ export BUN_INSTALL="/root/.bun"
 export PATH="$BUN_INSTALL/bin:$PATH"
 
 if ! command -v bun &>/dev/null; then
-    curl -fsSL https://bun.sh/install | bash -s -- --no-interactive
+    curl -fsSL https://bun.sh/install | bash >/dev/null 2>&1
 fi
 success "Bun $(bun --version) установлен"
 

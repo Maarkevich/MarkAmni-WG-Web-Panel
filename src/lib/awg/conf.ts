@@ -56,6 +56,29 @@ export function buildServerConf(db: Db): string {
   return lines.join('\n');
 }
 
+// ---------- Stripped серверный конфиг для `awg syncconf` ----------
+// `awg syncconf` НЕ принимает Address, MTU, DNS, PostUp, PostDown!
+export function buildStripServerConf(db: Db): string {
+  const s = db.settings.server;
+  const lines = [
+    '[Interface]',
+    `ListenPort = ${s.port}`,
+    `PrivateKey = ${s.privateKey}`,
+    obf.confLines(s.obf),
+    ''
+  ];
+  for (const c of db.clients.filter((x) => x.enabled)) {
+    lines.push(
+      '[Peer]',
+      `PublicKey = ${c.publicKey}`,
+      `PresharedKey = ${c.presharedKey}`,
+      `AllowedIPs = ${String(c.ip).includes('/') ? c.ip : c.ip + '/32'}`,
+      ''
+    );
+  }
+  return lines.join('\n');
+}
+
 // ---------- Клиентский .conf ----------
 export function buildClientConf(db: Db, client: Client): string {
   const s = db.settings.server;
@@ -64,28 +87,28 @@ export function buildClientConf(db: Db, client: Client): string {
   const endpoint = (domain?.useDomainAsEndpoint && domain?.name) ? domain.name : s.endpoint;
 
   // Параметры обфускации (fake SNI через extra не используем — AmneziaVPN не поддерживает произвольные поля)
-  const obfParams = { ...s.obf, extra: String(s.obf.extra || "").replace(/sni=\S+/g, "").trim() };
+  const obfParams = { ...s.obf, extra: String(s.obf.extra || '').replace(/sni=\S+/g, '').trim() };
 
-  const allObfLines = obf.confLines(obfParams).split("\n"); (feat: domain masking, vpn:// link fix (amnezia-awg2 + protocol_version), auto-detect wanIface, skip certbot if cert exists)
+  const allObfLines = obf.confLines(obfParams).split('\n');
 
   return [
-    "[Interface]",
+    '[Interface]',
     `# Name: ${client.name}`,
-    `Address = ${String(client.ip).includes("/") ? client.ip : client.ip + "/32"}`,
+    `Address = ${String(client.ip).includes('/') ? client.ip : client.ip + '/32'}`,
     `DNS = ${s.dns}`,
     `PrivateKey = ${client.privateKey}`,
     `MTU = ${obf.mtu(s.obf)}`,
     `# AmneziaWG ${s.obf.version}`,
     ...allObfLines.filter((line) => line.trim()),
-    "",
-    "[Peer]", (feat: domain masking, vpn:// link fix (amnezia-awg2 + protocol_version), auto-detect wanIface, skip certbot if cert exists)
+    '',
+    '[Peer]',
     `PublicKey = ${s.publicKey}`,
     `PresharedKey = ${client.presharedKey}`,
     `AllowedIPs = ${allowed}`,
     `Endpoint = ${endpoint}:${s.port}`,
     `PersistentKeepalive = ${s.keepalive}`,
-    ""
-  ].join("\n");
+    ''
+  ].join('\n');
 }
 
 // ---------- Ссылка vpn:// для приложения AmneziaVPN ----------
@@ -132,9 +155,15 @@ export function buildVpnLink(db: Db, client: Client): string {
       if (String(o[k] ?? '').trim() !== '') lastConfig[k] = String(o[k]);
     });
   }
+  if (o.version === '3.0' || o.version === '3.1') {
+    (['ContentPaddingAddition', 'RekeyAfterTime', 'RekeyTimeout', 'RejectAfterTime', 'KeepaliveTimeout', 'MaxHandshakeAttempts'] as const).forEach((k) => {
+      if (String(o[k] ?? '').trim() !== '') lastConfig[k] = String(o[k]);
+    });
+  }
   if (o.version === '3.1') {
     if (String(o.HeaderProtectionKey ?? '').trim() !== '') lastConfig.HeaderProtectionKey = String(o.HeaderProtectionKey);
-    if (String(o.ContentPaddingAddition ?? '').trim() !== '') lastConfig.ContentPaddingAddition = String(o.ContentPaddingAddition);
+    if (String(o.RandomTrailers ?? '').trim() !== '') lastConfig.RandomTrailers = String(o.RandomTrailers);
+    if (String(o.DisableCookies ?? '').trim() !== '') lastConfig.DisableCookies = String(o.DisableCookies);
   }
   const awg: Record<string, string> = {
     H1: String(o.H1), H2: String(o.H2), H3: String(o.H3), H4: String(o.H4),
@@ -142,7 +171,7 @@ export function buildVpnLink(db: Db, client: Client): string {
     S1: String(o.S1), S2: String(o.S2),
     last_config: JSON.stringify(lastConfig),
     port: String(s.port),
-    protocol_version: o.version === '3.1' ? '3' : '2',
+    protocol_version: o.version === '3.1' ? '3.1' : o.version === '3.0' ? '3' : o.version === '1.5' ? '1' : '2',
     transport_proto: 'udp'
   };
   if (o.version !== '1.5') {
@@ -152,9 +181,15 @@ export function buildVpnLink(db: Db, client: Client): string {
       if (String(o[k] ?? '') !== '') awg[k] = String(o[k]);
     });
   }
+  if (o.version === '3.0' || o.version === '3.1') {
+    (['ContentPaddingAddition', 'RekeyAfterTime', 'RekeyTimeout', 'RejectAfterTime', 'KeepaliveTimeout', 'MaxHandshakeAttempts'] as const).forEach((k) => {
+      if (String(o[k] ?? '').trim() !== '') awg[k] = String(o[k]);
+    });
+  }
   if (o.version === '3.1') {
     if (String(o.HeaderProtectionKey ?? '') !== '') awg.HeaderProtectionKey = String(o.HeaderProtectionKey);
-    if (String(o.ContentPaddingAddition ?? '') !== '') awg.ContentPaddingAddition = String(o.ContentPaddingAddition);
+    if (String(o.RandomTrailers ?? '') !== '') awg.RandomTrailers = String(o.RandomTrailers);
+    if (String(o.DisableCookies ?? '') !== '') awg.DisableCookies = String(o.DisableCookies);
   }
   const payload = {
     containers: [{ awg, container: 'amnezia-awg2' }],

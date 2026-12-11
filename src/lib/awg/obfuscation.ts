@@ -13,9 +13,10 @@
 import crypto from 'crypto';
 import type { AwgVersion, ObfParams } from './types';
 import { defaultObf } from './store';
+import { generateQuicI1, I1_WARP_QUIC_STATIC, I1_SIP_INVITE, I2_SIP_TRYING } from './quic';
 
-export const I1_QUIC_DEFAULT = '<b 0xc00000000108><r 16><t><r 24>';
-export const I2_QUIC_DEFAULT = '<b 0x40><t><r 12>';
+export const I1_QUIC_DEFAULT = I1_WARP_QUIC_STATIC;
+export const I2_QUIC_DEFAULT = '';
 
 function ri(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -47,34 +48,69 @@ function genBase() {
   return { Jc, Jmin, Jmax, S1, S2 };
 }
 
-// Генерация полного набора параметров под версию протокола
-export function generate(version: AwgVersion = '3.1'): ObfParams {
+// Генерация случайных диапазонов таймеров и паддинга AWG 3.0 / 3.1 (как в warp-generation-config)
+export function randomAwg3Timers() {
+  const rng = (minLow: number, minHigh: number, maxLow: number, maxHigh: number) =>
+    `${ri(minLow, minHigh)}-${ri(maxLow, maxHigh)}`;
+  return {
+    ContentPaddingAddition: rng(5, 49, 50, 110),
+    MaxHandshakeAttempts: rng(5, 24, 25, 40),
+    KeepaliveTimeout: rng(5, 10, 11, 25),
+    RejectAfterTime: rng(50, 99, 100, 200),
+    RekeyAfterTime: rng(50, 99, 100, 150),
+    RekeyTimeout: rng(3, 9, 10, 15)
+  };
+}
+
+// Генерация полного набора параметров под версию протокола (1.5 / 2.0 / 3.0 / 3.1)
+export function generate(version: AwgVersion = '2.0', opts?: { sni?: string; maskType?: 'quic_sni' | 'quic_static' | 'sip'; useHpk?: boolean }): ObfParams {
   const base = genBase();
   const obf = defaultObf(version);
   Object.assign(obf, base);
 
   if (version === '1.5') {
     Object.assign(obf, genHeaders(false));
-    obf.MTU = 1420;
+    obf.MTU = 1280;
     return obf;
   }
 
-  // 2.0 / 3.1: S3, S4, диапазоны H, сигнатуры I1-I5
-  obf.S3 = ri(15, 150);
-  do { obf.S4 = ri(15, 150); } while (obf.S3 === obf.S4);
+  // 2.0 / 3.0 / 3.1: S3, S4, диапазоны H, рабочие CPS-сигнатуры I1-I2 (QUIC SNI / QUIC v1 / SIP)
+  obf.Jc = ri(4, 8);
+  obf.Jmin = ri(10, 30);
+  obf.Jmax = Math.min(1279, obf.Jmin + ri(40, 80));
+  obf.S3 = ri(15, 120);
+  do { obf.S4 = ri(15, 120); } while (obf.S3 === obf.S4);
   Object.assign(obf, genHeaders(true));
-  obf.I1 = I1_QUIC_DEFAULT;
-  obf.I2 = I2_QUIC_DEFAULT;
-  obf.MTU = 1400;
+
+  const maskType = opts?.maskType || 'quic_sni';
+  if (maskType === 'sip') {
+    obf.I1 = I1_SIP_INVITE;
+    obf.I2 = I2_SIP_TRYING;
+  } else if (maskType === 'quic_static') {
+    obf.I1 = I1_WARP_QUIC_STATIC;
+    obf.I2 = '';
+  } else {
+    const q = generateQuicI1(opts?.sni);
+    obf.I1 = q.i1;
+    obf.I2 = '';
+  }
+  obf.MTU = 1280;
+
+  if (version === '3.0' || version === '3.1') {
+    Object.assign(obf, randomAwg3Timers());
+  }
 
   if (version === '3.1') {
-    // HeaderProtectionKey: 32 байта base64; требует S1..S4 >= 12
-    obf.HeaderProtectionKey = crypto.randomBytes(32).toString('base64');
+    // AWG 3.1: HeaderProtectionKey (32 байта base64, требует S1..S4 >= 12) + RandomTrailers + DisableCookies
+    if (opts?.useHpk !== false) {
+      obf.HeaderProtectionKey = crypto.randomBytes(32).toString('base64');
+    }
     obf.S1 = Math.max(obf.S1, 15);
     obf.S2 = Math.max(obf.S2, 15);
     obf.S3 = Math.max(Number(obf.S3) || 15, 15);
     obf.S4 = Math.max(Number(obf.S4) || 15, 15);
-    obf.ContentPaddingAddition = '8-64';
+    obf.RandomTrailers = 'on';
+    obf.DisableCookies = 'on';
     obf.MTU = 1280;
   }
   return obf;
@@ -165,10 +201,19 @@ export function confLines(obf: ObfParams): string {
       if (String(obf[k] ?? '').trim() !== '') lines.push(`${k} = ${obf[k]}`);
     });
   }
-  if (v === '3.1') {
-    (['HeaderProtectionKey', 'ContentPaddingAddition', 'RekeyAfterTime', 'RekeyTimeout', 'RejectAfterTime', 'KeepaliveTimeout', 'MaxHandshakeAttempts'] as const).forEach((k) => {
+  if (v === '3.0' || v === '3.1') {
+    (['ContentPaddingAddition', 'RekeyAfterTime', 'RekeyTimeout', 'RejectAfterTime', 'KeepaliveTimeout', 'MaxHandshakeAttempts'] as const).forEach((k) => {
       if (String(obf[k] ?? '').trim() !== '') lines.push(`${k} = ${obf[k]}`);
     });
+  }
+  if (v === '3.1') {
+    if (String(obf.HeaderProtectionKey ?? '').trim() !== '') lines.push(`HeaderProtectionKey = ${obf.HeaderProtectionKey}`);
+    if (String(obf.RandomTrailers ?? '').trim().toLowerCase() === 'on' || String(obf.RandomTrailers ?? '').trim().toLowerCase() === 'true') {
+      lines.push('RandomTrailers = on');
+    }
+    if (String(obf.DisableCookies ?? '').trim().toLowerCase() === 'on' || String(obf.DisableCookies ?? '').trim().toLowerCase() === 'true') {
+      lines.push('DisableCookies = on');
+    }
   }
   if (String(obf.extra ?? '').trim() !== '') lines.push(String(obf.extra).trim());
   return lines.join('\n');

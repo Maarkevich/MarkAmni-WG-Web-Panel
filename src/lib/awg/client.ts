@@ -67,7 +67,7 @@ export interface SessionUser {
 }
 
 export interface Obf {
-  version: '1.5' | '2.0' | '3.1';
+  version: '1.5' | '2.0' | '3.0' | '3.1';
   Jc: number; Jmin: number; Jmax: number; S1: number; S2: number;
   S3: number | string; S4: number | string;
   H1: string; H2: string; H3: string; H4: string;
@@ -75,6 +75,7 @@ export interface Obf {
   HeaderProtectionKey: string; ContentPaddingAddition: string;
   RekeyAfterTime: string; RekeyTimeout: string; RejectAfterTime: string;
   KeepaliveTimeout: string; MaxHandshakeAttempts: string;
+  RandomTrailers?: string; DisableCookies?: string;
   extra: string; MTU?: number;
 }
 

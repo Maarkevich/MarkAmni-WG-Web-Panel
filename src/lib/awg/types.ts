@@ -2,7 +2,7 @@
 // types.ts — общие типы панели AmneziaWG
 // ============================================
 
-export type AwgVersion = '1.5' | '2.0' | '3.1';
+export type AwgVersion = '1.5' | '2.0' | '3.0' | '3.1';
 
 export interface ObfParams {
   version: AwgVersion;
@@ -29,6 +29,8 @@ export interface ObfParams {
   RejectAfterTime: string;
   KeepaliveTimeout: string;
   MaxHandshakeAttempts: string;
+  RandomTrailers?: string;
+  DisableCookies?: string;
   extra: string;
   MTU?: number;
 }

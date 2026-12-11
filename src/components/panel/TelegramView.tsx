@@ -63,11 +63,11 @@ export default function TelegramView({ toast }: { toast: Toast }) {
           <div className="flex items-start gap-2 bg-slate-950/50 border border-slate-800 rounded-xl p-3">
             <span className="text-[16px] leading-none mt-0.5">🤖</span>
             <p className="text-[11.5px] text-slate-400 leading-relaxed">
-              Бот позволяет управлять панелью из Telegram: <code className="text-emerald-300">/status</code>,{' '}
-              <code className="text-emerald-300">/peers</code>, <code className="text-emerald-300">/add Имя</code> (создать клиента и получить конфиг с QR),{' '}
-              <code className="text-emerald-300">/on</code>/<code className="text-emerald-300">/off</code>, <code className="text-emerald-300">/del</code>.
-              1. Создайте бота у <span className="text-cyan-300">@BotFather</span> и получите токен. 2. Вставьте токен сюда. 3. Сгенерируйте код привязки
-              и отправьте боту <code className="text-emerald-300">/start КОД</code>.
+              Полноценное управление VPS и AmneziaWG прямо из Telegram (включая интерактивное меню <code className="text-emerald-300">/menu</code>):
+              мониторинг (<code className="text-emerald-300">/status</code>, <code className="text-emerald-300">/metrics</code>, <code className="text-emerald-300">/load</code>, <code className="text-emerald-300">/traffic</code>, <code className="text-emerald-300">/ports</code>),
+              клиенты (<code className="text-emerald-300">/peers</code>, <code className="text-emerald-300">/peer</code>, <code className="text-emerald-300">/add</code>, <code className="text-emerald-300">/key</code>, <code className="text-emerald-300">/on</code>/<code className="text-emerald-300">/off</code>, <code className="text-emerald-300">/del</code>, <code className="text-emerald-300">/limit</code>, <code className="text-emerald-300">/expire</code>),
+              сервер (<code className="text-emerald-300">/obf</code>, <code className="text-emerald-300">/apply</code>, <code className="text-emerald-300">/restart</code>, <code className="text-emerald-300">/logs</code>, <code className="text-emerald-300">/backup</code>).
+              1. Создайте бота у <span className="text-cyan-300">@BotFather</span> и получите токен. 2. Вставьте токен сюда. 3. Сгенерируйте код привязки и отправьте боту <code className="text-emerald-300">/start КОД</code>.
             </p>
           </div>
 

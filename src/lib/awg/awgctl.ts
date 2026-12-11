@@ -8,8 +8,8 @@ import path from 'path';
 import { execFile } from 'child_process';
 import * as store from './store';
 import * as conf from './conf';
-import { generateKeypair } from './keys';
-import type { Client } from './types';
+import { generateKeypair, pubFromPriv } from './keys';
+import type { Client, AwgVersion } from './types';
 
 export const AWG_CONF_DIR = '/etc/amnezia/amneziawg';
 
@@ -102,16 +102,105 @@ export async function applyConfig() {
   }
 }
 
+export async function detectWanIface(): Promise<string> {
+  if (process.env.WAN_IFACE) return process.env.WAN_IFACE.trim();
+  try {
+    const out = await sh('ip', ['route', 'get', '8.8.8.8'], 4000);
+    const m = out.match(/\bdev\s+(\S+)/);
+    if (m?.[1]) return m[1];
+  } catch { /* noop */ }
+  return 'eth0';
+}
+
+// Импорт существующего /etc/amnezia/amneziawg/<iface>.conf при первом запуске панели,
+// чтобы ключи и параметры обфускации из install.sh совпадали с базой панели на 100%.
+export function importExistingServerConf(): boolean {
+  const db = store.get();
+  const s = db.settings.server;
+  if (s.privateKey && s.publicKey && s.obf.H1) return false;
+  const file = path.join(AWG_CONF_DIR, `${s.iface || 'awg0'}.conf`);
+  if (!fs.existsSync(file)) return false;
+  try {
+    const text = fs.readFileSync(file, 'utf8');
+    const ifaceBlock = text.split(/^\s*\[Peer\]/m)[0] || text;
+    const kv: Record<string, string> = {};
+    for (const raw of ifaceBlock.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith('#') || line.startsWith('[')) continue;
+      const eq = line.indexOf('=');
+      if (eq < 0) continue;
+      const k = line.slice(0, eq).trim();
+      const v = line.slice(eq + 1).trim();
+      kv[k] = v;
+    }
+    if (!kv.PrivateKey) return false;
+    s.privateKey = kv.PrivateKey;
+    s.publicKey = pubFromPriv(kv.PrivateKey);
+    if (kv.ListenPort) s.port = parseInt(kv.ListenPort, 10) || s.port;
+    if (kv.Address) {
+      s.serverIp = kv.Address;
+      const m = kv.Address.match(/^(\d+\.\d+\.\d+)\.\d+(\/\d+)?$/);
+      if (m) s.subnet = `${m[1]}.0${m[2] || '/24'}`;
+    }
+    if (kv.MTU) s.mtu = parseInt(kv.MTU, 10) || s.mtu;
+    const has31 = !!(kv.HeaderProtectionKey || kv.RandomTrailers || kv.DisableCookies);
+    const has30 = !!(kv.ContentPaddingAddition || kv.RekeyAfterTime || kv.RekeyTimeout || kv.RejectAfterTime);
+    const has20 = !!(kv.S3 || kv.S4 || kv.I1 || (kv.H1 && kv.H1.includes('-')));
+    const version: AwgVersion = has31 ? '3.1' : has30 ? '3.0' : has20 ? '2.0' : '1.5';
+    s.obf.version = version;
+    if (kv.Jc) s.obf.Jc = parseInt(kv.Jc, 10);
+    if (kv.Jmin) s.obf.Jmin = parseInt(kv.Jmin, 10);
+    if (kv.Jmax) s.obf.Jmax = parseInt(kv.Jmax, 10);
+    if (kv.S1 !== undefined) s.obf.S1 = parseInt(kv.S1, 10);
+    if (kv.S2 !== undefined) s.obf.S2 = parseInt(kv.S2, 10);
+    if (kv.S3 !== undefined) s.obf.S3 = parseInt(kv.S3, 10);
+    if (kv.S4 !== undefined) s.obf.S4 = parseInt(kv.S4, 10);
+    if (kv.H1) s.obf.H1 = kv.H1;
+    if (kv.H2) s.obf.H2 = kv.H2;
+    if (kv.H3) s.obf.H3 = kv.H3;
+    if (kv.H4) s.obf.H4 = kv.H4;
+    if (kv.I1 !== undefined) s.obf.I1 = kv.I1;
+    if (kv.I2 !== undefined) s.obf.I2 = kv.I2;
+    if (kv.I3 !== undefined) s.obf.I3 = kv.I3;
+    if (kv.I4 !== undefined) s.obf.I4 = kv.I4;
+    if (kv.I5 !== undefined) s.obf.I5 = kv.I5;
+    if (kv.HeaderProtectionKey) s.obf.HeaderProtectionKey = kv.HeaderProtectionKey;
+    if (kv.ContentPaddingAddition) s.obf.ContentPaddingAddition = kv.ContentPaddingAddition;
+    if (kv.RekeyAfterTime) s.obf.RekeyAfterTime = kv.RekeyAfterTime;
+    if (kv.RekeyTimeout) s.obf.RekeyTimeout = kv.RekeyTimeout;
+    if (kv.RejectAfterTime) s.obf.RejectAfterTime = kv.RejectAfterTime;
+    if (kv.KeepaliveTimeout) s.obf.KeepaliveTimeout = kv.KeepaliveTimeout;
+    if (kv.MaxHandshakeAttempts) s.obf.MaxHandshakeAttempts = kv.MaxHandshakeAttempts;
+    if (kv.RandomTrailers) s.obf.RandomTrailers = kv.RandomTrailers;
+    if (kv.DisableCookies) s.obf.DisableCookies = kv.DisableCookies;
+    if (kv.MTU) s.obf.MTU = parseInt(kv.MTU, 10);
+    store.persistNow();
+    console.log(`[init] Импортирован существующий конфиг ${file} (AWG ${version}, порт ${s.port})`);
+    return true;
+  } catch (e) {
+    console.error('[init] Ошибка импорта конфига:', (e as Error).message);
+    return false;
+  }
+}
+
 // Быстрая синхронизация пиров без разрыва соединений (awg syncconf)
 export async function syncPeers() {
   const db = store.get();
+  const iface = db.settings.server.iface || 'awg0';
+  // Всегда обновляем файл конфига на диске, чтобы пиры сохранились после перезагрузки
+  try {
+    fs.mkdirSync(AWG_CONF_DIR, { recursive: true });
+    fs.writeFileSync(path.join(AWG_CONF_DIR, `${iface}.conf`), conf.buildServerConf(db), { mode: 0o600 });
+  } catch (e) {
+    console.error('[awgctl] write conf:', (e as Error).message);
+  }
   if (!runtime.awgInstalled || !runtime.ifaceUp) return;
   try {
-    const text = conf.buildServerConf(db);
+    const stripText = conf.buildStripServerConf(db);
     const tmp = path.join(store.DATA_DIR, '.syncconf.tmp');
-    fs.writeFileSync(tmp, text, { mode: 0o600 });
-    await sh('awg', ['syncconf', db.settings.server.iface, tmp], 10000);
-    fs.unlinkSync(tmp);
+    fs.writeFileSync(tmp, stripText, { mode: 0o600 });
+    await sh('awg', ['syncconf', iface, tmp], 10000);
+    try { fs.unlinkSync(tmp); } catch { /* noop */ }
   } catch (e) {
     console.error('[awgctl] syncconf:', (e as Error).message);
   }

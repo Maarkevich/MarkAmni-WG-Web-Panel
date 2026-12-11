@@ -56,9 +56,14 @@ export function bootstrap(): Promise<void> {
       bootstrapRoot();
       await detectTools();
       await awgctl.detect();
+      awgctl.importExistingServerConf();
       await awgctl.ensureServerKeys();
       const db = store.get();
-      if (!db.settings.server.obf.H1) db.settings.server.obf = generate(db.settings.server.obf.version || '3.1');
+      if (!db.settings.server.wanIface || db.settings.server.wanIface === 'eth0') {
+        const wan = await awgctl.detectWanIface();
+        if (wan) db.settings.server.wanIface = wan;
+      }
+      if (!db.settings.server.obf.H1) db.settings.server.obf = generate(db.settings.server.obf.version || '2.0');
       if (!db.settings.server.endpoint || db.settings.server.endpoint === '127.0.0.1') {
         db.settings.server.endpoint = awgctl.runtime.detectedIp !== '127.0.0.1' ? awgctl.runtime.detectedIp : db.settings.server.endpoint;
       }

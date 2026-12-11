@@ -28,7 +28,7 @@ export function randomHex(n = 32): string {
   return crypto.randomBytes(n).toString('hex');
 }
 
-export function defaultObf(version: '1.5' | '2.0' | '3.1' = '3.1'): ObfParams {
+export function defaultObf(version: '1.5' | '2.0' | '3.0' | '3.1' = '2.0'): ObfParams {
   const obf: ObfParams = {
     version,
     // Jc — мусорные пакеты: 1..128, рекомендуется 4..12
@@ -41,11 +41,11 @@ export function defaultObf(version: '1.5' | '2.0' | '3.1' = '3.1'): ObfParams {
     S2: 0,
     S3: '',
     S4: '',
-    // H1..H4 — уникальные магические заголовки (для 2.0/3.1 — диапазоны без пересечений)
+    // H1..H4 — уникальные магические заголовки (для 2.0/3.0/3.1 — диапазоны без пересечений)
     H1: '', H2: '', H3: '', H4: '',
-    // I1..I5 — CPS-сигнатуры (имитация QUIC/DNS и др.), только 2.0/3.1
+    // I1..I5 — CPS-сигнатуры (имитация QUIC/SIP/DNS), 2.0+
     I1: '', I2: '', I3: '', I4: '', I5: '',
-    // 3.1: шифрование заголовков + паддинг содержимого + таймеры (опционально)
+    // 3.0 / 3.1: шифрование заголовков + паддинг содержимого + таймеры + RandomTrailers + DisableCookies
     HeaderProtectionKey: '',
     ContentPaddingAddition: '',
     RekeyAfterTime: '',
@@ -53,6 +53,8 @@ export function defaultObf(version: '1.5' | '2.0' | '3.1' = '3.1'): ObfParams {
     RejectAfterTime: '',
     KeepaliveTimeout: '',
     MaxHandshakeAttempts: '',
+    RandomTrailers: '',
+    DisableCookies: '',
     extra: ''
   };
   do {
@@ -70,18 +72,18 @@ function defaults(): Db {
     settings: {
       panelName: 'AmneziaWG Panel',
       server: {
-        iface: 'awg0',
-        wanIface: 'eth0',
+        iface: process.env.AWG_IFACE || 'awg0',
+        wanIface: (process.env.WAN_IFACE || 'eth0').trim(),
         endpoint: (process.env.SERVER_IP || '').trim(),
-        port: Number(process.env.VPN_PORT || 51820),
-        subnet: '10.8.1.0/24',
-        serverIp: '10.8.1.1/24',
+        port: Number(process.env.AWG_PORT || process.env.VPN_PORT || 51820),
+        subnet: process.env.AWG_SUBNET || '10.8.1.0/24',
+        serverIp: process.env.AWG_SERVER_IP || '10.8.1.1/24',
         dns: '1.1.1.1, 1.0.0.1',
         mtu: 1280,
         keepalive: 25,
         privateKey: '',
         publicKey: '',
-        obf: defaultObf('3.1'),
+        obf: defaultObf('2.0'),
         defaultRouting: 'full',
         autoDisableLimit: true,
         autoDisableExpired: true

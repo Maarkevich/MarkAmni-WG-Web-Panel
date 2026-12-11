@@ -182,7 +182,7 @@ step "2/7 Установка AmneziaWG"
 
 if ! command -v awg &>/dev/null; then
     apt-get install -y -qq "linux-headers-$(uname -r)" 2>/dev/null || true
-    add-apt-repository -y ppa:amnezia/ppa -qq
+    add-apt-repository -y ppa:amnezia/ppa >/dev/null 2>&1
     apt-get update -qq
     apt-get install -y -qq amneziawg amneziawg-tools
     success "AmneziaWG $(awg --version 2>/dev/null | head -1) установлен"

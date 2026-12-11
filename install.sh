@@ -198,7 +198,7 @@ sysctl -p /etc/sysctl.d/99-awg.conf -q
 step "3/7 Установка Node.js 20"
 
 if ! node --version 2>/dev/null | grep -qE "v(20|22|24)"; then
-    curl -fsSL https://deb.nodesource.com/setup_20.x | bash - -q
+    curl -fsSL https://deb.nodesource.com/setup_20.x | bash - >/dev/null 2>&1
     apt-get install -y -qq nodejs
 fi
 success "Node.js $(node --version) установлен"
@@ -248,7 +248,7 @@ PANEL_DATA_DIR=${PANEL_DIR}/data/panel
 ENV
 
 info "Установка зависимостей..."
-bun install --frozen-lockfile -q 2>/dev/null || bun install -q
+bun install --frozen-lockfile >/dev/null 2>&1 || bun install >/dev/null 2>&1
 
 info "Сборка Next.js..."
 bun run build

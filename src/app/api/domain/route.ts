@@ -123,7 +123,7 @@ export async function POST(req: NextRequest) {
     } else {
       // Сертификат уже есть — только обновим конфиг nginx если нужно
       execSync('systemctl reload nginx 2>/dev/null || true', { timeout: 10000 });
-    } (feat: domain masking, vpn:// link fix (amnezia-awg2 + protocol_version), auto-detect wanIface, skip certbot if cert exists)
+    }
 
     // 5. Записать финальный конфиг с proxy_pass
     const nginxFull = `# Managed by MarkAmni WG Web Panel

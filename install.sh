@@ -276,7 +276,7 @@ PANEL_DATA_DIR=${PANEL_DIR}/data/panel
 ENV
 
 info "Установка облегчённых зависимостей..."
-bun install --no-save >/dev/null 2>&1 || bun install >/dev/null 2>&1
+bun install --frozen-lockfile >/dev/null 2>&1 || bun install >/dev/null 2>&1
 
 info "Сборка Next.js (режим экономии памяти для слабых VPS)..."
 rm -rf .next

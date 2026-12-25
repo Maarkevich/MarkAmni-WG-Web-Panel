@@ -99,7 +99,7 @@ export interface PanelState {
 
 export interface ClientRow {
   id: string; name: string; comment: string; ip: string;
-  mode: 'full' | 'ru' | 'nolocal' | 'custom';
+  mode: 'full' | 'ru' | 'nolocal' | 'ru_only' | 'custom';
   allowedIps: string; privateKey: string; publicKey: string; presharedKey: string;
   enabled: boolean; trafficLimitGb: number; expiresAt: string; createdAt: string;
   usage: { rx: number; tx: number; online: boolean; lastHandshake: string };
@@ -132,7 +132,8 @@ export const PERM_TITLES: Record<string, string> = {
 
 export const ROUTING_TITLES: Record<string, string> = {
   full: 'Полный туннель',
-  ru: 'Только Россия (geoip:ru)',
+  ru: 'РФ напрямую, остальное в VPN',
   nolocal: 'Без домашней сети',
+  ru_only: 'Только РФ в VPN',
   custom: 'Свой список'
 };

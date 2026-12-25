@@ -53,7 +53,7 @@ export interface ServerSettings {
   autoDisableExpired: boolean;
 }
 
-export type RoutingMode = 'full' | 'ru' | 'nolocal' | 'custom';
+export type RoutingMode = 'full' | 'ru' | 'nolocal' | 'ru_only' | 'custom';
 
 export interface TelegramSettings {
   token: string;

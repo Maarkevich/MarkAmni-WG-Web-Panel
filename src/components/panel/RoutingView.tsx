@@ -12,7 +12,7 @@ type Toast = (m: string, t?: 'success' | 'error' | 'info') => void;
 
 interface RoutingInfo {
   mode: string;
-  ru: { exists: boolean; count: number; updatedAt: string | null };
+  ru: { exists: boolean; count: number; bypassCount?: number; updatedAt: string | null };
   modes: Record<string, { title: string; desc: string }>;
 }
 
@@ -68,14 +68,13 @@ export default function RoutingView({ state, toast }: { state: PanelState | null
       </Card>
 
       <Card>
-        <CardHead title="База подсетей geoip:ru" icon={<ListTree className="w-4 h-4" />}
-          sub="используется для режима «Только Россия» и обхода блокировок"
-          right={info.ru.exists ? <Badge tone="green">{info.ru.count.toLocaleString('ru-RU')} подсетей</Badge> : <Badge tone="red">не загружена</Badge>} />
+        <CardHead title="База подсетей geoip:ru (обход РФ как в KotAWG)" icon={<ListTree className="w-4 h-4" />}
+          sub="используется для режима «РФ напрямую, остальное в VPN»"
+          right={info.ru.exists ? <Badge tone="green">{info.ru.count.toLocaleString('ru-RU')} подсетей РФ → {info.ru.bypassCount || '—'} маршрутов VPN</Badge> : <Badge tone="red">не загружена</Badge>} />
         <div className="p-4 space-y-3">
           <p className="text-[12px] text-slate-400 leading-relaxed">
-            Панель скачивает актуальные подсети РФ (IPv4 + IPv6) и подставляет их в поле <code className="font-mono text-emerald-300">AllowedIPs</code> клиентских конфигов.
-            Так трафик российских сервисов (банки, госуслуги) идёт напрямую, а остальной трафик — через VPN. Имена доменов (geosite:ru)
-            в WireGuard-маршрутизации не участвуют — на стороне AWG работает именно geoip-подход по IP-подсетям.
+            В режиме <strong className="text-slate-200">«РФ напрямую, остальное в VPN»</strong> панель вычитает подсети РФ и локальную домашнюю сеть (<code className="font-mono text-slate-300">192.168.0.0/16</code>, <code className="font-mono text-slate-300">10.0.0.0/8</code>) из полного IPv4-пространства и формирует компактный список <code className="font-mono text-emerald-300">AllowedIPs</code> (~1030 агрегированных маршрутов с защитой сетей Meta Quest, YouTube, Google, ChatGPT, Discord, Steam, Telegram и DNS).
+            Благодаря этому российские сайты, банки, Госуслуги и локальный стриминг идут напрямую без VPN, а зарубежные сервисы и онлайн-игры — через туннель даже в обычном приложении AmneziaVPN 5.1!
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Btn variant="primary" onClick={() => void updateRu()} disabled={busy}>

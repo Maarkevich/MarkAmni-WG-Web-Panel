@@ -129,7 +129,10 @@ export default function ClientsView({ state, toast }: { state: PanelState | null
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Поиск по имени, IP или комментарию…"
             className="w-full bg-slate-900 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-[13px] outline-none focus:border-emerald-500/60" />
         </div>
-        <Btn variant="primary" onClick={() => setAddOpen(true)} className="py-2.5 px-4 shrink-0">
+        <Btn variant="primary" onClick={() => {
+          setForm({ ...emptyForm, mode: (state?.server?.defaultRouting as ClientRow['mode']) || 'full' });
+          setAddOpen(true);
+        }} className="py-2.5 px-4 shrink-0">
           <Plus className="w-4 h-4" /> Добавить клиента
         </Btn>
       </div>
@@ -240,11 +243,12 @@ export default function ClientsView({ state, toast }: { state: PanelState | null
           <Field label="Комментарий">
             <input className={inputCls} value={form.comment} onChange={(e) => setForm({ ...form, comment: e.target.value })} placeholder="необязательно" />
           </Field>
-          <Field label="Маршрутизация" hint={form.mode === 'custom' ? 'Укажите AllowedIPs вручную' : undefined}>
+          <Field label="Маршрутизация" hint={form.mode === 'custom' ? 'Укажите AllowedIPs вручную' : form.mode === 'ru' ? 'Сайты/банки РФ и домашний Wi-Fi идут напрямую без VPN, зарубежные сервисы и игры — через VPN' : undefined}>
             <select className={inputCls} value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value as ClientRow['mode'] })}>
-              <option value="full">Полный туннель (0.0.0.0/0)</option>
-              <option value="ru">Только Россия (geoip:ru)</option>
-              <option value="nolocal">Весь трафик, кроме локальной сети</option>
+              <option value="full">Полный туннель (0.0.0.0/0 — весь трафик в VPN)</option>
+              <option value="ru">РФ напрямую, остальное в VPN (как в KotAWG — geoip:ru)</option>
+              <option value="nolocal">Весь трафик в VPN, кроме локальной сети</option>
+              <option value="ru_only">Только РФ через VPN (из-за рубежа)</option>
               <option value="custom">Свой список AllowedIPs</option>
             </select>
           </Field>
@@ -285,10 +289,11 @@ export default function ClientsView({ state, toast }: { state: PanelState | null
             </Field>
             <Field label="Маршрутизация">
               <select className={inputCls} value={editing.mode} onChange={(e) => setEditing({ ...editing, mode: e.target.value as ClientRow['mode'] })}>
-                <option value="full">Полный туннель</option>
-                <option value="ru">Только Россия (geoip:ru)</option>
-                <option value="nolocal">Без домашней сети</option>
-                <option value="custom">Свой список</option>
+                <option value="full">Полный туннель (весь трафик в VPN)</option>
+                <option value="ru">РФ напрямую, остальное в VPN (как в KotAWG)</option>
+                <option value="nolocal">Весь трафик в VPN, кроме домашней сети</option>
+                <option value="ru_only">Только РФ через VPN (из-за рубежа)</option>
+                <option value="custom">Свой список AllowedIPs</option>
               </select>
             </Field>
             {editing.mode === 'custom' && (

@@ -115,11 +115,35 @@ for (let i = 0; i < 200; i++) {
 }
 console.log('[OK] 200 итераций генератора AWG 3.1 с РФ-SNI без единой коллизии размеров пакетов');
 
-// 6. Проверка nolocal (без IPv6 из-за бага isIpv6=false в AmneziaVPN 5.1.1.10, но с сохранением 100.64.0.0/10 по KotAWG)
+// 6. Проверка nolocal и обновлённого режима ru ("РФ напрямую, остальное в VPN")
 const nolocalClient = { ...client, mode: 'nolocal' as const };
 const nolocalConf = buildClientConf(db, nolocalClient);
 const allowedLine = nolocalConf.split('\n').find((l) => l.startsWith('AllowedIPs = '))!;
 assert.ok(!allowedLine.includes(':'), 'nolocal AllowedIPs has no IPv6 (AmneziaVPN 5.1.1.10 compatibility)');
+
+const ruBypassClient = { ...client, mode: 'ru' as const };
+const ruBypassConf = buildClientConf(db, ruBypassClient);
+const ruAllowed = ruBypassConf.split('\n').find((l) => l.startsWith('AllowedIPs = '))!.replace('AllowedIPs = ', '');
+const ruCidrs = ruAllowed.split(',').map((x) => x.trim()).filter(Boolean);
+const ipToInt = (ip: string) => ip.split('.').map(Number).reduce((a, b) => ((a << 8) | b) >>> 0, 0);
+const inCidrs = (ip: string) => {
+  const n = ipToInt(ip);
+  return ruCidrs.some((c) => {
+    const [base, bitsStr] = c.split('/');
+    const bits = Number(bitsStr);
+    const mask = bits === 0 ? 0 : ((0xffffffff << (32 - bits)) >>> 0);
+    return ((n & mask) >>> 0) === ((ipToInt(base) & mask) >>> 0);
+  });
+};
+assert.strictEqual(inCidrs('77.88.55.242'), false, 'ya.ru MUST bypass VPN (direct)');
+assert.strictEqual(inCidrs('194.54.14.131'), false, 'sberbank.ru MUST bypass VPN (direct)');
+assert.strictEqual(inCidrs('213.59.254.8'), false, 'gosuslugi.ru MUST bypass VPN (direct)');
+assert.strictEqual(inCidrs('192.168.1.50'), false, 'Home LAN 192.168.x.x MUST bypass VPN (direct)');
+assert.strictEqual(inCidrs('157.240.22.35'), true, 'Meta Quest / Oculus MUST route via VPN');
+assert.strictEqual(inCidrs('142.250.74.78'), true, 'YouTube MUST route via VPN');
+assert.strictEqual(inCidrs('172.64.155.209'), true, 'ChatGPT MUST route via VPN');
+assert.strictEqual(inCidrs('1.1.1.1'), true, 'DNS 1.1.1.1 MUST route via VPN');
+console.log(`[OK] Режим ru ("РФ напрямую, остальное в VPN"): ${ruCidrs.length} CIDR, банки/Яндекс/Госуслуги/LAN -> DIRECT, Meta Quest/YouTube/ChatGPT/DNS -> VPN`);
 
 assert.ok(decodeVpnLink(buildVpnLink(db, client)), 'decodeVpnLink roundtrip ok');
 fs.rmSync(process.env.PANEL_DATA_DIR, { recursive: true, force: true });

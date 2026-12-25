@@ -726,7 +726,7 @@ async function handleUpdate(update: TgUpdate) {
   const cmd = text.split(/\s+/)[0].split('@')[0].toLowerCase();
   const args = text.split(/\s+/).slice(1).join(' ').trim();
 
-  if (cmd === '/start') {
+  if (cmd === '/start' || cmd === '/bind') {
     const code = args.split(/\s+/)[0];
     const t = tg();
     if (code && linkCode && code.toUpperCase() === linkCode) {

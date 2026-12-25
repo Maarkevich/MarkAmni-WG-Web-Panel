@@ -2,9 +2,12 @@
 # ============================================================
 #  MarkAmni WG Web Panel — установщик (AWG 2.0 / 3.1 + Сканер портов)
 #  Поддерживаемые ОС: Ubuntu 22.04 / 24.04 (amd64)
-#  Запуск: bash <(curl -fsSL https://raw.githubusercontent.com/Maarkevich/MarkAmni-WG-Web-Panel/main/install.sh)
-#  Неинтерактивный запуск:
-#    NONINTERACTIVE=1 PANEL_PORT=3080 AWG_PORT=51820 AWG_VERSION=3.1 bash install.sh
+#  Запуск (автоустановка на 3080/TCP и 4500/UDP, если они свободны):
+#    bash <(curl -fsSL https://raw.githubusercontent.com/Maarkevich/MarkAmni-WG-Web-Panel/main/install.sh)
+#  Принудительный ручной выбор портов / параметров:
+#    ASK_PORTS=1 bash <(curl -fsSL https://raw.githubusercontent.com/Maarkevich/MarkAmni-WG-Web-Panel/main/install.sh)
+#  Свои порты / версия без вопросов:
+#    NONINTERACTIVE=1 PANEL_PORT=3080 AWG_PORT=4500 AWG_VERSION=3.1 bash install.sh
 # ============================================================
 set -euo pipefail
 
@@ -21,7 +24,29 @@ step()    { echo -e "\n${BOLD}${CYAN}━━━ $* ━━━${RESET}"; }
 # ── Проверка root ─────────────────────────────────────────────
 [[ $EUID -ne 0 ]] && error "Запустите скрипт от root: sudo bash install.sh"
 
-# ── Функции проверки портов ───────────────────────────────────
+# ── Сканер и умный подбор портов ──────────────────────────────
+PANEL_CANDIDATES=(
+    "3080|Основной рекомендованный порт веб-панели"
+    "8880|HTTP-alt (совместим с проксированием Cloudflare)"
+    "8443|HTTPS-alt (совместим с Cloudflare SSL)"
+    "2053|Альтернативный веб-порт (Cloudflare)"
+    "2083|Альтернативный защищённый порт (Cloudflare)"
+    "8080|Стандартный альтернативный HTTP-порт"
+    "9443|Высокий TCP-порт управления панелью"
+    "3090|Резервный порт веб-панели"
+)
+
+AWG_CANDIDATES=(
+    "4500|IPSec NAT-T / VoWiFi — лучший обход ТСПУ, Wi-Fi и LTE в РФ, низкий пинг"
+    "55424|Официальный порт приложения AmneziaVPN 5.1 по умолчанию"
+    "500|IPSec IKE — системный VPN-порт, не режется мобильными сетями"
+    "3478|STUN / WebRTC — звонки и онлайн-игры, минимальный джиттер"
+    "4433|Альтернативный порт QUIC / HTTP3"
+    "2408|Порт туннелей Cloudflare WARP"
+    "55120|Высокий нестандартный UDP-порт"
+    "51820|Стандартный WireGuard (резервный, может ограничиваться на LTE)"
+)
+
 is_port_busy() {
     local proto="$1"
     local port="$2"
@@ -32,27 +57,60 @@ is_port_busy() {
     fi
 }
 
-find_free_port() {
+port_owner() {
+    local proto="$1"
+    local port="$2"
+    local flag="-ulnpH"
+    [[ "$proto" == "tcp" ]] && flag="-tlnpH"
+    local proc
+    proc=$(ss $flag 2>/dev/null | awk -v p="$port" '$4 ~ "(:|\\])"p"$" {print $6; exit}')
+    proc=$(echo "$proc" | sed -E 's/.*users:\(\("([^"]+)".*/\1/')
+    [[ -z "$proc" ]] && proc="system/kernel"
+    echo "$proc"
+}
+
+find_best_free_port() {
     local proto="$1"
     shift
-    for p in "$@"; do
+    local entry p
+    for entry in "$@"; do
+        p="${entry%%|*}"
         if ! is_port_busy "$proto" "$p"; then
             echo "$p"
             return 0
         fi
     done
     for _ in $(seq 1 30); do
-        local p=$((RANDOM % 20000 + 20000))
+        p=$((RANDOM % 20000 + 20000))
         if ! is_port_busy "$proto" "$p"; then
             echo "$p"
             return 0
         fi
     done
-    echo "$1"
+    echo "35424"
+}
+
+print_available_candidates() {
+    local proto="$1"
+    local recommended="$2"
+    shift 2
+    local entry p desc proto_up
+    proto_up=$(echo "$proto" | tr '[:lower:]' '[:upper:]')
+    for entry in "$@"; do
+        p="${entry%%|*}"
+        desc="${entry#*|}"
+        if ! is_port_busy "$proto" "$p"; then
+            if [[ "$p" == "$recommended" ]]; then
+                echo -e "    ${GREEN}★ ${BOLD}${p}/${proto_up}${RESET} — ${desc} ${GREEN}${BOLD}(РЕКОМЕНДУЕТСЯ)${RESET}"
+            else
+                echo -e "    ${CYAN}• ${p}/${proto_up}${RESET} — ${desc}"
+            fi
+        fi
+    done
 }
 
 show_busy_ports() {
-    echo -e "${BOLD}  Занятые внешние порты на этом сервере:${RESET}"
+    echo -e "${BOLD}  Сканирование занятых внешних портов сервера:${RESET}"
     local busy_out
     busy_out=$(ss -tulnpH 2>/dev/null | grep -v '127\.0\.0\.' | awk '{
         proto=$1; addr=$5; proc=$7;
@@ -68,6 +126,41 @@ show_busy_ports() {
     echo ""
 }
 
+can_prompt_tty() {
+    [[ -z "${NONINTERACTIVE:-}" ]] && [[ -t 0 || -t 1 ]] && [[ -r /dev/tty ]]
+}
+
+prompt_port_choice() {
+    local proto="$1"
+    local label="$2"
+    local recommended="$3"
+    local __resultvar="$4"
+    shift 4
+    local proto_up input_port owner
+    proto_up=$(echo "$proto" | tr '[:lower:]' '[:upper:]')
+
+    echo -e "  ${BOLD}Доступные свободные ${proto_up}-порты для ${label}:${RESET}"
+    print_available_candidates "$proto" "$recommended" "$@"
+    echo ""
+
+    while true; do
+        read -rp "  Выберите ${proto_up}-порт для ${label} (Enter = рекомендуемый ${recommended}): " input_port </dev/tty || input_port=""
+        input_port="${input_port:-$recommended}"
+        if ! [[ "$input_port" =~ ^[0-9]+$ ]] || (( input_port < 1 || input_port > 65535 )); then
+            warn "Некорректный номер порта: ${input_port} (допустимо 1..65535)"
+            continue
+        fi
+        if is_port_busy "$proto" "$input_port"; then
+            owner=$(port_owner "$proto" "$input_port")
+            warn "${proto_up}-порт ${input_port} уже занят (${owner})! Выберите свободный порт из списка выше."
+            continue
+        fi
+        printf -v "$__resultvar" '%s' "$input_port"
+        break
+    done
+    echo ""
+}
+
 # ── Константы и автоопределение ───────────────────────────────
 PANEL_DIR="/opt/MarkAmni-WG-Web-Panel"
 AWG_IFACE="${AWG_IFACE:-awg0}"
@@ -79,11 +172,18 @@ SERVER_IP=$(curl -s4 --connect-timeout 5 https://api.ipify.org || hostname -I | 
 WAN_IFACE=$(ip route get 8.8.8.8 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev") print $(i+1)}' | head -1)
 WAN_IFACE="${WAN_IFACE:-eth0}"
 
-DEFAULT_PANEL_PORT=$(find_free_port tcp 3080 8880 9443 8080 8443 2053 2083 3090)
-DEFAULT_AWG_PORT=$(find_free_port udp 4500 55424 500 3478 4433 51820 55120 8854)
+EXISTING_PANEL_PORT=""
+EXISTING_AWG_PORT=""
+if [[ -f "$PANEL_DIR/.env" ]]; then
+    EXISTING_PANEL_PORT=$(grep -E '^PORT=' "$PANEL_DIR/.env" 2>/dev/null | cut -d= -f2 | tr -d '[:space:]' || true)
+    EXISTING_AWG_PORT=$(grep -E '^AWG_PORT=' "$PANEL_DIR/.env" 2>/dev/null | cut -d= -f2 | tr -d '[:space:]' || true)
+fi
 
-PANEL_PORT="${PANEL_PORT:-$DEFAULT_PANEL_PORT}"
-AWG_PORT="${AWG_PORT:-$DEFAULT_AWG_PORT}"
+PRIMARY_PANEL_PORT="${PANEL_PORT:-${EXISTING_PANEL_PORT:-3080}}"
+PRIMARY_AWG_PORT="${AWG_PORT:-${EXISTING_AWG_PORT:-4500}}"
+BEST_FREE_PANEL_PORT=$(find_best_free_port tcp "${PANEL_CANDIDATES[@]}")
+BEST_FREE_AWG_PORT=$(find_best_free_port udp "${AWG_CANDIDATES[@]}")
+
 AWG_VERSION="${AWG_VERSION:-3.1}"
 AWG_SUBNET="${AWG_SUBNET:-10.8.1.0/24}"
 AWG_SERVER_IP="${AWG_SERVER_IP:-10.8.1.1/24}"
@@ -98,66 +198,59 @@ echo "  ██║╚██╔╝██║██╔══██║██╔══
 echo "  ██║ ╚═╝ ██║██║  ██║██║  ██║██║  ██╗██║  ██║██║ ╚═╝ ██║██║ ╚████║██║"
 echo "  ╚═╝     ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═╝╚═╝     ╚═╝╚═╝  ╚═══╝╚═╝"
 echo -e "${RESET}"
-echo -e "  ${BOLD}MarkAmni WG Web Panel — установщик (AWG 2.0 / 3.1 + QUIC SNI)${RESET}"
+echo -e "  ${BOLD}MarkAmni WG Web Panel v0.3 — лёгкий установщик (AWG 2.0 / 3.1 + RU SNI)${RESET}"
 echo -e "  Сервер: ${YELLOW}${SERVER_IP}${RESET}  |  WAN: ${YELLOW}${WAN_IFACE}${RESET}"
 echo ""
 
-# ── Сканер портов и интерактивный выбор портов ────────────────
+# ── Сканер портов: автоустановка если рекомендованные свободны ─
 show_busy_ports
 
-if [[ -z "${NONINTERACTIVE:-}" && -t 0 ]]; then
-    echo -e "${BOLD}${CYAN}  Настройка портов и протокола (Enter — оставить рекомендуемое):${RESET}"
-
-    while true; do
-        read -rp "  Порт веб-панели (TCP) [${PANEL_PORT}]: " INPUT_PANEL_PORT
-        INPUT_PANEL_PORT="${INPUT_PANEL_PORT:-$PANEL_PORT}"
-        if ! [[ "$INPUT_PANEL_PORT" =~ ^[0-9]+$ ]] || (( INPUT_PANEL_PORT < 1 || INPUT_PANEL_PORT > 65535 )); then
-            warn "Некорректный порт: $INPUT_PANEL_PORT"
-            continue
-        fi
-        if is_port_busy tcp "$INPUT_PANEL_PORT"; then
-            warn "TCP порт ${INPUT_PANEL_PORT} уже занят другим процессом! Выберите другой."
-            continue
-        fi
-        PANEL_PORT="$INPUT_PANEL_PORT"
-        break
-    done
-
-    while true; do
-        read -rp "  Порт AmneziaWG (UDP) [${AWG_PORT}]: " INPUT_AWG_PORT
-        INPUT_AWG_PORT="${INPUT_AWG_PORT:-$AWG_PORT}"
-        if ! [[ "$INPUT_AWG_PORT" =~ ^[0-9]+$ ]] || (( INPUT_AWG_PORT < 1 || INPUT_AWG_PORT > 65535 )); then
-            warn "Некорректный порт: $INPUT_AWG_PORT"
-            continue
-        fi
-        if is_port_busy udp "$INPUT_AWG_PORT"; then
-            warn "UDP порт ${INPUT_AWG_PORT} уже занят другим процессом! Выберите другой."
-            continue
-        fi
-        AWG_PORT="$INPUT_AWG_PORT"
-        break
-    done
-
-    read -rp "  Версия протокола AmneziaWG (2.0 / 3.0 / 3.1) [${AWG_VERSION}]: " INPUT_AWG_VER
-    INPUT_AWG_VER="${INPUT_AWG_VER:-$AWG_VERSION}"
-    if [[ "$INPUT_AWG_VER" == "1.5" || "$INPUT_AWG_VER" == "2.0" || "$INPUT_AWG_VER" == "3.0" || "$INPUT_AWG_VER" == "3.1" ]]; then
-        AWG_VERSION="$INPUT_AWG_VER"
+PANEL_BUSY=0
+AWG_BUSY=0
+if is_port_busy tcp "$PRIMARY_PANEL_PORT"; then
+    # Если это обновление самой панели и порт держит наш же сервис — конфликта нет
+    if ! { [[ "$PRIMARY_PANEL_PORT" == "$EXISTING_PANEL_PORT" ]] && systemctl is-active --quiet "$SERVICE_NAME" 2>/dev/null; }; then
+        PANEL_BUSY=1
     fi
-
-    read -rp "  Подсеть VPN [${AWG_SUBNET}]: " INPUT_SUBNET
-    if [[ -n "${INPUT_SUBNET:-}" ]]; then
-        AWG_SUBNET="$INPUT_SUBNET"
-        AWG_SERVER_IP="$(echo "$AWG_SUBNET" | sed -E 's/\.[0-9]+\//.1\//')"
+fi
+if is_port_busy udp "$PRIMARY_AWG_PORT"; then
+    # Если это обновление и UDP-порт держит наш же интерфейс awg0 — конфликта нет
+    if ! { [[ "$PRIMARY_AWG_PORT" == "$EXISTING_AWG_PORT" ]] && ip link show "$AWG_IFACE" &>/dev/null; }; then
+        AWG_BUSY=1
     fi
-    echo ""
+fi
+
+if [[ "${ASK_PORTS:-0}" != "1" && "$PANEL_BUSY" -eq 0 && "$AWG_BUSY" -eq 0 ]]; then
+    PANEL_PORT="$PRIMARY_PANEL_PORT"
+    AWG_PORT="$PRIMARY_AWG_PORT"
+    success "Рекомендованные порты свободны (${PANEL_PORT}/TCP и ${AWG_PORT}/UDP) — устанавливаю автоматически без лишних вопросов"
 else
-    if is_port_busy tcp "$PANEL_PORT"; then
-        warn "TCP порт ${PANEL_PORT} занят! Автовыбор свободного порта: ${DEFAULT_PANEL_PORT}"
-        PANEL_PORT="$DEFAULT_PANEL_PORT"
+    if [[ "$PANEL_BUSY" -eq 1 ]]; then
+        warn "Рекомендованный порт веб-панели ${PRIMARY_PANEL_PORT}/TCP уже занят ($(port_owner tcp "$PRIMARY_PANEL_PORT"))!"
+        if can_prompt_tty; then
+            prompt_port_choice tcp "веб-панели" "$BEST_FREE_PANEL_PORT" PANEL_PORT "${PANEL_CANDIDATES[@]}"
+        else
+            PANEL_PORT="$BEST_FREE_PANEL_PORT"
+            info "Автоматически выбран рекомендуемый свободный TCP-порт панели: ${PANEL_PORT}/TCP"
+        fi
+    elif [[ "${ASK_PORTS:-0}" == "1" ]] && can_prompt_tty; then
+        prompt_port_choice tcp "веб-панели" "$PRIMARY_PANEL_PORT" PANEL_PORT "${PANEL_CANDIDATES[@]}"
+    else
+        PANEL_PORT="$PRIMARY_PANEL_PORT"
     fi
-    if is_port_busy udp "$AWG_PORT"; then
-        warn "UDP порт ${AWG_PORT} занят! Автовыбор свободного порта: ${DEFAULT_AWG_PORT}"
-        AWG_PORT="$DEFAULT_AWG_PORT"
+
+    if [[ "$AWG_BUSY" -eq 1 ]]; then
+        warn "Рекомендованный порт AmneziaWG ${PRIMARY_AWG_PORT}/UDP уже занят ($(port_owner udp "$PRIMARY_AWG_PORT"))!"
+        if can_prompt_tty; then
+            prompt_port_choice udp "AmneziaWG VPN" "$BEST_FREE_AWG_PORT" AWG_PORT "${AWG_CANDIDATES[@]}"
+        else
+            AWG_PORT="$BEST_FREE_AWG_PORT"
+            info "Автоматически выбран рекомендуемый свободный UDP-порт AmneziaWG: ${AWG_PORT}/UDP"
+        fi
+    elif [[ "${ASK_PORTS:-0}" == "1" ]] && can_prompt_tty; then
+        prompt_port_choice udp "AmneziaWG VPN" "$PRIMARY_AWG_PORT" AWG_PORT "${AWG_CANDIDATES[@]}"
+    else
+        AWG_PORT="$PRIMARY_AWG_PORT"
     fi
 fi
 

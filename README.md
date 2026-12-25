@@ -1,203 +1,171 @@
-# MarkAmni WG Web Panel
+<div align="center">
 
-**Modern Web Management Panel for AmneziaWG 3.1 / WireGuard**
+# 🛡️ MarkAmni WG Web Panel
 
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Next.js](https://img.shields.io/badge/Next.js-16-black.svg)](https://nextjs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5-blue.svg)](https://www.typescriptlang.org/)
-[![Bun](https://img.shields.io/badge/Bun-1.4-f9f1e1.svg)](https://bun.sh/)
+**Лёгкая самохостируемая веб-панель для управления AmneziaWG (1.5 / 2.0 / 3.0 / 3.1)**  
+Анти-DPI маскировка под российские SNI · Полная совместимость с **AmneziaVPN 5.1.1.10+** · Умная маршрутизация **KotAWG / Mihomo** · Telegram-бот · Сканер портов
 
-Современная самохостируемая веб-панель для управления VPN-серверами AmneziaWG 3.1 и WireGuard. Построена на Next.js 16, Tailwind CSS 4, TypeScript.
+[![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](LICENSE)
+[![AmneziaWG](https://img.shields.io/badge/AmneziaWG-1.5%20%7C%202.0%20%7C%203.1-06b6d4.svg)](#возможности)
+[![AmneziaVPN](https://img.shields.io/badge/AmneziaVPN-5.1.1.10%2B%20Ready-22c55e.svg)](#способы-подключения-клиентов)
+[![Next.js](https://img.shields.io/badge/Next.js-16%20Standalone-020617.svg)](https://nextjs.org/)
+[![Bun](https://img.shields.io/badge/Bun---smol%20Runtime-f9f1e1.svg)](https://bun.sh/)
+[![Footprint](https://img.shields.io/badge/Disk-%7E29%20MB-8b5cf6.svg)](#оптимизация-для-слабых-vps-и-онлайн-игр-vr--пк)
 
----
-
-## 🇷🇺 На русском
-
-### Возможности
-
-- 🚀 **Полная поддержка AmneziaWG 3.1** — все параметры обфускации: `Jc`, `Jmin`, `Jmax`, `S1-S4`, `H1-H4`, `I1-I5`, `HeaderProtectionKey`, `ContentPaddingAddition`, `RekeyAfterTime` и др.
-- 👥 **Управление клиентами** — создание, удаление, включение/отключение пиров, лимиты трафика и дата истечения
-- 📱 **QR-коды и конфиги** — мгновенная генерация `.conf`-файлов и QR-кодов для импорта в AmneziaVPN
-- 🔒 **Безопасность** — авторизация через JWT-токены, ролевая модель (root / admin)
-- 🎨 **Современный UI** — тёмная тема, адаптивный дизайн, Tailwind CSS 4 + shadcn/ui
-- 📊 **Дашборд и телеметрия** — CPU, RAM, диск, аптайм, график трафика в реальном времени
-- 🛣️ **Маршрутизация** — полный туннель, только Россия, без локальной сети, свой список
-- 🤖 **Telegram-бот** — уведомления и управление через Telegram
-- 📋 **Журнал аудита** — история всех действий в панели
-- 🛠 **Простая установка** — один скрипт для развёртывания
-
-### Быстрый старт — одна команда
-
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Maarkevich/MarkAmni-WG-Web-Panel/main/install.sh)
-```
-
-Скрипт автоматически:
-1. Установит системные зависимости (`curl`, `git`, `iptables` и др.)
-2. Установит **AmneziaWG 3.1** из официального PPA
-3. Установит **Node.js 20** и **Bun**
-4. Клонирует репозиторий и соберёт панель
-5. Создаст и поднимет интерфейс `awg0` с параметрами обфускации AWG 3.1
-6. Настроит **systemd**-сервис с автозапуском
-7. Выведет в терминал ссылку, логин и пароль
-
-**Пример вывода после установки:**
-```
-┌─────────────────────────────────────────────────┐
-│        MarkAmni WG Web Panel установлена!       │
-└─────────────────────────────────────────────────┘
-
-  🌐 Адрес панели:  http://YOUR_IP:3080
-
-  🔑 Учётные данные:
-     Логин:  admin
-     Пароль: xXxXxXxXxXxX
-
-  ⚠️  Важно: Сохраните логин и пароль!
-     После первого входа смените пароль:
-     Администраторы → Профиль → Сменить пароль
-```
-
-**Требования:** Ubuntu 22.04 / 24.04, amd64, root-доступ
+</div>
 
 ---
 
-## 🇬🇧 In English
-
-### Features
-
-- 🚀 **Full AmneziaWG 3.1 support** — all obfuscation params: `Jc`, `Jmin`, `Jmax`, `S1-S4`, `H1-H4`, `I1-I5`, `HeaderProtectionKey`, `ContentPaddingAddition`, `RekeyAfterTime`, etc.
-- 👥 **Client management** — create, delete, enable/disable peers, traffic limits and expiry dates
-- 📱 **QR codes & configs** — instant `.conf` file and QR code generation for AmneziaVPN import
-- 🔒 **Security** — JWT-based authentication, role model (root / admin)
-- 🎨 **Modern UI** — dark theme, responsive design, Tailwind CSS 4 + shadcn/ui
-- 📊 **Dashboard & telemetry** — CPU, RAM, disk, uptime, real-time traffic chart
-- 🛣️ **Routing** — full tunnel, Russia-only, no-local, custom IP list
-- 🤖 **Telegram bot** — notifications and management via Telegram
-- 📋 **Audit log** — full history of panel actions
-- 🛠 **Easy setup** — single script deployment
-
-### Quick Start — one command
-
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/Maarkevich/MarkAmni-WG-Web-Panel/main/install.sh)
-```
-
-The script automatically:
-1. Installs system dependencies (`curl`, `git`, `iptables`, etc.)
-2. Installs **AmneziaWG 3.1** from the official PPA
-3. Installs **Node.js 20** and **Bun**
-4. Clones the repository and builds the panel
-5. Creates and brings up the `awg0` interface with AWG 3.1 obfuscation parameters
-6. Sets up a **systemd** service with autostart
-7. Prints the panel URL, login and password to the terminal
-
-**Requirements:** Ubuntu 22.04 / 24.04, amd64, root access
-
----
-
-## 🔒 HTTPS — бесплатный домен + SSL-сертификат
-
-Для работы HTTPS нужен домен. Если его нет — получи бесплатный поддомен за 2 минуты.
-
-### Шаг 1 — Бесплатный домен (freedns.afraid.org)
-
-1. Зайди на **[freedns.afraid.org](https://freedns.afraid.org)**
-2. Зарегистрируйся (бесплатно)
-3. Перейди в **Subdomains → Add**
-4. Выбери любой тип: `A`, любой домен из списка (например `twilightparadox.com`)
-5. Придумай имя поддомена (например `mypanel`)
-6. В поле **Destination** укажи IP своего сервера
-7. Нажми **Save** — поддомен готов (`mypanel.twilightparadox.com`)
-
-### Шаг 2 — Nginx + SSL одной командой
-
-```bash
-DOMAIN=твой.домен.com SSL_EMAIL=твой@email.com bash <(curl -fsSL https://raw.githubusercontent.com/Maarkevich/MarkAmni-WG-Web-Panel/main/install.sh)
-```
-
-Или если панель уже установлена — отдельный скрипт настройки Nginx+SSL:
-
-```bash
-apt-get install -y nginx certbot python3-certbot-nginx
-
-# Создать конфиг и получить сертификат
-cat > /etc/nginx/sites-available/markamni-panel << 'EOF'
-server {
-    listen 80;
-    server_name ВАШ_ДОМЕН;
-    location /.well-known/acme-challenge/ { root /var/www/html; }
-    location / { return 301 https://$host$request_uri; }
-}
-EOF
-
-ln -sf /etc/nginx/sites-available/markamni-panel /etc/nginx/sites-enabled/
-rm -f /etc/nginx/sites-enabled/default
-systemctl restart nginx
-
-certbot --nginx -d ВАШ_ДОМЕН --non-interactive --agree-tos --email ВАШ@EMAIL.COM --redirect
-
-# Добавить proxy_pass в конфиг (заменить location /)
-# Затем: nginx -t && systemctl reload nginx
-```
-
-После настройки панель будет доступна по **`https://ВАШ_ДОМЕН`** с автоматически обновляемым сертификатом.
-
-> **Сертификат обновляется автоматически** через systemd-таймер certbot. Действует 90 дней, обновляется каждые ~60 дней.
-
----
-
-## 📸 Screenshots
-
-### Dashboard
 ![Dashboard](screenshots/dashboard.jpg)
 
 ---
 
-## 🛠 Tech Stack
+## ✨ Возможности
 
-| Component | Technology |
-|-----------|-----------|
-| Framework | Next.js 16 (App Router) |
-| Language | TypeScript 5 |
-| Styling | Tailwind CSS 4 + shadcn/ui |
-| Auth | JWT tokens (custom) |
-| Runtime | Bun 1.4 / Node.js 20 |
-| VPN | AmneziaWG 3.1 / WireGuard |
-| Storage | JSON file-based (no external DB required) |
-| Charts | Recharts |
-| Forms | React Hook Form + Zod |
+### 🔐 Протокол AmneziaWG и обход блокировок (ТСПУ / DPI)
+- **Все версии протокола (`1.5`, `2.0`, `3.0`, `3.1`)** с мгновенной пересборкой параметров в ядре Linux без рассинхрона интерфейса `awg0`:
+  - `Jc`, `Jmin`, `Jmax`, строго уникальные размеры пакетов `S1..S4` (без коллизий `148+S1 / 92+S2 / 64+S3 / 32+S4` и с соблюдением лимита `S3 ≤ 64` клиента AmneziaVPN 5.1);
+  - непересекающиеся диапазоны заголовков `H1..H4`;
+  - параметры **AWG 3.1**: 32-байтный `HeaderProtectionKey`, `ContentPaddingAddition`, рандомизированные таймеры (`RekeyAfterTime`, `RekeyTimeout`, `RejectAfterTime`, `KeepaliveTimeout`, `MaxHandshakeAttempts`), `RandomTrailers = on`, `DisableCookies = on`.
+- **Маскировка `I1..I5` (CPS) под белый список доменов РФ**:
+  - встроенный генератор компактных RFC 9000 **QUIC v1 Initial** и **DNS-пакетов** с российскими доменами (`ya.ru`, `vk.com`, `ozon.ru`, `wildberries.ru`, `gosuslugi.ru`, `sberbank.ru`, `rutube.ru` и др.), а также пресеты **SIP UDP** и стандартный профиль **Amnezia 5.1**;
+  - приоритет неблокируемых портов **`4500/UDP`** (IPSec NAT-T / VoWiFi) и **`55424/UDP`** вместо стандартного `51820/UDP`, который часто режется мобильными операторами.
+- **Сетевая совместимость с любым VPS**: правила `iptables -I INPUT 1` и `iptables -I FORWARD 1` вставляются перед цепочками Docker и UFW, а `TCPMSS --clamp-mss-to-pmtu` исключает зависание TLS/HTTPS на мобильных сетях с `MTU 1280`.
 
----
+### 📡 Встроенный сканер портов (при установке и в панели)
+- **Умный установщик для серверов с соседними сервисами** (Hiddify, 3x-ui, Xray, HAProxy, Docker):
+  - если рекомендованные порты (**`3080/TCP`** для панели и **`4500/UDP`** для AmneziaWG) свободны — установка проходит **полностью автоматически без лишних вопросов**;
+  - если порт уже занят другим процессом — установщик покажет, кем он занят, выведет список **доступных свободных портов** и порекомендует наиболее подходящий свободный порт (`★ РЕКОМЕНДУЕТСЯ`).
+- **Сканер портов в веб-панели и Telegram-боте (`/ports`)**: проверяет свободные, занятые (с именем процесса и PID) и закрытые фаерволом (UFW / `iptables`) порты, поддерживает произвольные диапазоны (`80, 443, 3000-3010, 51820/udp`) и переключение порта в 1 клик.
 
-## 🔑 API Endpoints
+### 📱 Способы подключения клиентов
+Для каждого клиента в модальном окне доступны **4 формата экспорта** (работают в том числе по обычному `http://` без SSL):
+1. **`vpn://` ссылка и `.vpn` файл** — 100% совместимость с приложением **AmneziaVPN `5.1.1.10+`** (Windows, macOS, Android, iOS, Android VR / Meta Quest 3).
+2. **Двойной QR-код** — переключение в 1 клик между QR в формате `vpn://` (для AmneziaVPN 5.1) и `.conf` (для классического клиента AmneziaWG).
+3. **Нативный `.conf` файл** — прямое скачивание через серверный `Content-Disposition: attachment` и копирование в буфер обмена.
+4. **`KotAWG / Mihomo (.yaml)`** — готовый профиль умной маршрутизации для **Mihomo / Clash.Meta / FlClash / Clash Verge Rev**:
+   - российские сайты, банки и Госуслуги (`.ru`, `.рф`, `.su`, Сбер, Т-Банк, Ozon, WB, VK, Яндекс) идут **напрямую (`DIRECT`)** без гео-блокировок и капч;
+   - YouTube, Google (включая `google.ru`), ChatGPT, Claude, Gemini, GitHub, Discord, Instagram идут **через VPN**;
+   - браузерные DoH-серверы блокируются (`REJECT`) для защиты от DNS-утечек.
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/auth/login` | Login |
-| POST | `/api/auth/logout` | Logout |
-| GET | `/api/me` | Current user |
-| GET | `/api/state` | Server state |
-| GET | `/api/dashboard` | Dashboard telemetry |
-| GET | `/api/clients` | List clients |
-| POST | `/api/clients` | Create client |
-| DELETE | `/api/clients/:id` | Delete client |
-| GET | `/api/clients/:id/export` | Export client config + QR |
-| POST | `/api/server/apply` | Apply server config |
-| GET | `/api/logs` | Audit log |
-
----
-
-## 📝 License
-
-MIT License — see [LICENSE](LICENSE) for details.
+### ⚡ Оптимизация для слабых VPS и онлайн-игр (VR / ПК)
+- **Сверхлёгкая сборка `v0.3`**: всего **~29 МБ** на диске после установки (вместо 100+ МБ), чистая JSON-база без внешних СУБД и тяжёлых бинарников, автономная сборка без обращения к `fonts.googleapis.com`.
+- **Работает на VPS от 512 МБ – 1 ГБ RAM**: установщик автоматически подключает `/swapfile` (1.5 ГБ) при нехватке памяти, ограничивает пик сборки (`768 МБ`), очищает кэши и запускает сервер в режиме экономии памяти **`bun --smol`** с пониженным приоритетом `Nice=5`.
+- **Минимум пинга и джиттера для игр (включая Meta Quest 3)**:
+  - фоновая запись счётчиков трафика `saveLazy` (раз в 60 с вместо записи на диск каждые 2 с — ноль фризов I/O во время игры);
+  - адаптивная телеметрия (шаг **2 с** при открытом дашборде и **15 с** в спящем режиме, когда панель закрыта);
+  - автоматическое включение **`TCP BBR + fq`** и расширенных UDP-буферов ядра (`4 МБ`) в `/etc/sysctl.d/99-awg.conf`.
 
 ---
 
-## 🤝 Contributing
+## 🚀 Быстрая установка (одна команда)
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+> **Требования:** Ubuntu 22.04 / 24.04 (`amd64`), доступ `root`, от 512 МБ RAM.
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/Maarkevich/MarkAmni-WG-Web-Panel/main/install.sh)
+```
+
+### Что сделает скрипт:
+1. Просканирует занятые порты сервера:
+   - если **`3080/TCP`** и **`4500/UDP`** свободны — сразу продолжит установку на них без остановок;
+   - если какой-то из них занят — предложит список свободных портов с конкретной рекомендацией (например, `55424/UDP` для VPN или `8880/TCP` для панели).
+2. При малом объёме памяти (`< 2 ГБ`) автоматически создаст Swap-файл на `1.5 ГБ`.
+3. Установит модуль ядра и утилиты **AmneziaWG** из официального PPA и применит сетевой тюнинг `BBR` + UDP-буферов.
+4. Установит окружение, соберёт облегчённую standalone-версию панели и удалит временные пакеты и кэши.
+5. Сгенерирует ключи Curve25519 + параметры обфускации **AmneziaWG 3.1** (с авто-откатом на 2.0 на старых ядрах) и поднимет интерфейс `awg0`.
+6. Запустит `systemd`-сервис `markamni-panel` и выведет готовый адрес входа, логин и сгенерированный пароль.
+
+### Дополнительные режимы запуска установщика
+
+```bash
+# Принудительно открыть интерактивный выбор портов (даже если 3080 и 4500 свободны)
+ASK_PORTS=1 bash <(curl -fsSL https://raw.githubusercontent.com/Maarkevich/MarkAmni-WG-Web-Panel/main/install.sh)
+
+# Задать свои порты и версию протокола без интерактивных вопросов
+NONINTERACTIVE=1 PANEL_PORT=8880 AWG_PORT=55424 AWG_VERSION=3.1 \
+  bash <(curl -fsSL https://raw.githubusercontent.com/Maarkevich/MarkAmni-WG-Web-Panel/main/install.sh)
+
+# Установка сразу с доменом и бесплатным HTTPS-сертификатом Let's Encrypt (если свободны 80/443 TCP)
+DOMAIN=vpn.example.com SSL_EMAIL=admin@example.com \
+  bash <(curl -fsSL https://raw.githubusercontent.com/Maarkevich/MarkAmni-WG-Web-Panel/main/install.sh)
+```
 
 ---
 
-**Made with ❤️ by [Maarkevich](https://github.com/Maarkevich)**
+## 🤖 Управление через Telegram-бота
+
+Подключите токен от `@BotFather` во вкладке **«Telegram-бот»** и привяжите свой аккаунт командой `/bind <код_из_панели>`. После привязки доступно полное управление сервером прямо из Telegram:
+
+| Команда | Описание |
+| :--- | :--- |
+| `/status` | Сводка по серверу, интерфейсу `awg0`, версии AWG, онлайну и суточному трафику |
+| `/metrics` | Детальная нагрузка: CPU, Load Average, RAM, диск, аптайм, скорость сети |
+| `/top` | Топ клиентов по потреблению трафика и текущие активные рукопожатия |
+| `/net` | Сетевая статистика интерфейса `awg0`, Endpoint, порт и маскировка |
+| `/ports [список]` | Сканирование занятых/свободных/закрытых портов и рекомендации |
+| `/clients` | Список всех клиентов со статусом, IP и израсходованным трафиком |
+| `/new <имя> [ГБ] [дней]` | Создать клиента и сразу получить `vpn://` ключ, `.conf` файл и QR-код |
+| `/client <имя>` | Подробная карточка клиента (ключи, handshake, лимиты, маршрутизация) |
+| `/conf <имя>` | Получить актуальные `.conf`, чистую ссылку `vpn://` и QR-код для AmneziaVPN 5.1 |
+| `/clash <имя>` | Получить готовый `.yaml` профиль умной маршрутизации **KotAWG / Mihomo** |
+| `/enable <имя>` / `/disable <имя>` | Мгновенно включить или отключить пира на сервере |
+| `/del <имя>` | Удалить клиента из базы и из интерфейса `awg0` |
+| `/obf <пресет>` | Сменить версию/пресет обфускации (`2.0`, `3.1`, `ya.ru` QUIC/DNS, SIP) с автоприменением |
+| `/restart` | Перезапустить интерфейс `awg0` с полным переприменением конфига |
+| `/backup` | Скачать JSON-бэкап базы панели прямо в чат Telegram |
+| `/ping` | Быстрая проверка отклика панели и состояния туннеля |
+
+---
+
+## 🔒 Настройка домена и HTTPS
+
+Если порты `80/TCP` и `443/TCP` на сервере свободны:
+1. Направьте `A`-запись вашего домена (можно бесплатный поддомен на [freedns.afraid.org](https://freedns.afraid.org) или DuckDNS) на IP сервера.
+2. Откройте в веб-панели вкладку **«Домен и SSL»**, укажите домен и e-mail и нажмите **«Выпустить SSL и настроить Nginx»** (либо передайте `DOMAIN` и `SSL_EMAIL` при установке).
+3. При желании там же включите опцию **«Использовать домен как Endpoint в конфигах клиентов»**.
+
+> Если `80/443` уже заняты другим проектом (например, Hiddify или Xray Reality), панель спокойно работает по `http://IP:ПОРТ` — копирование `vpn://` и скачивание `.conf` / `.vpn` / `.yaml` полностью адаптированы для работы без HTTPS.
+
+---
+
+## 🧰 Стек и структура проекта
+
+| Компонент | Технология |
+| :--- | :--- |
+| **Фреймворк** | Next.js 16 (App Router, `output: 'standalone'`) + TypeScript 5 |
+| **Стили и графики** | Tailwind CSS 4 + Lucide Icons + Recharts |
+| **Runtime** | Bun (`--smol` режим экономии RAM) + `systemd` (`Nice=5`) |
+| **VPN-ядро** | Linux Kernel Module `amneziawg` + `amneziawg-tools` (`1.5 / 2.0 / 3.0 / 3.1`) |
+| **Хранилище** | Атомарная JSON-база (`data/panel/db.json`) с отложенным сбросом трафика `saveLazy` |
+| **Авторизация** | Подписанные HMAC-сессии (`HttpOnly` cookie) + ролевая модель (`root` / `admin`) |
+
+### Основные команды обслуживания на сервере
+
+```bash
+systemctl status markamni-panel      # Статус веб-панели
+journalctl -u markamni-panel -f      # Живые логи панели
+awg show awg0                        # Состояние интерфейса, обфускации и пиров AmneziaWG
+cat /opt/MarkAmni-WG-Web-Panel/data/panel/initial-credentials.txt  # Первичный пароль admin
+```
+
+### Ключевые API-маршруты
+
+| Метод | Маршрут | Назначение |
+| :--- | :--- | :--- |
+| `POST` | `/api/auth/login` · `/api/auth/logout` | Авторизация и выход из сессии |
+| `GET` | `/api/dashboard` · `/api/state` | Адаптивная телеметрия, трафик и состояние сервера |
+| `GET / POST` | `/api/clients` | Список клиентов и создание нового пира |
+| `PUT / DELETE` | `/api/clients/:id` | Изменение лимитов/маршрутов/ключей и удаление пира |
+| `GET` | `/api/clients/:id/export` | Экспорт `.conf`, `vpn://`, `KotAWG .yaml` и двойного QR-кода |
+| `GET` | `/api/clients/:id/download?format=conf\|vpn\|yaml` | Прямое скачивание файла конфигурации |
+| `GET / POST` | `/api/server/ports` | Сканер занятых, свободных и закрытых портов |
+| `POST` | `/api/server/obf` · `/api/server/settings` | Смена версии AWG, РФ-SNI, портов с автоприменением |
+| `GET / POST` | `/api/backup` · `/api/logs` | Резервное копирование БД и журнал аудита |
+
+---
+
+## 📝 Лицензия
+
+Распространяется под лицензией [MIT](LICENSE).  
+Разработано **[Maarkevich](https://github.com/Maarkevich)**.

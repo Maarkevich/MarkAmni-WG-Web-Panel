@@ -19,18 +19,6 @@ import { DATA_DIR, audit } from './store';
 const RU_V4 = path.join(DATA_DIR, 'ru-ipv4.txt');
 const RU_V6 = path.join(DATA_DIR, 'ru-ipv6.txt');
 
-function findRuV4File(): string | null {
-  const candidates = [
-    RU_V4,
-    path.join(process.cwd(), 'data', 'panel', 'ru-ipv4.txt'),
-    path.join(process.cwd(), '..', '..', 'data', 'panel', 'ru-ipv4.txt')
-  ];
-  for (const p of candidates) {
-    if (fs.existsSync(p)) return p;
-  }
-  return null;
-}
-
 const SOURCES_V4 = [
   'https://raw.githubusercontent.com/ipverse/ru/ip/aggregated/ru-aggregated.txt',
   'https://www.ipdeny.com/ipblocks/data/countries/ru.zone'
@@ -179,15 +167,14 @@ const gCache = globalThis as unknown as {
 };
 
 export function buildRuBypassAllowedIps(): string {
-  const file = findRuV4File();
-  if (!file) return NOLOCAL.join(', ');
+  if (!fs.existsSync(RU_V4)) return NOLOCAL.join(', ');
   try {
-    const st = fs.statSync(file);
-    if (gCache.__awgRuBypassCache && gCache.__awgRuBypassCache.file === file && gCache.__awgRuBypassCache.mtimeMs === st.mtimeMs) {
+    const st = fs.statSync(RU_V4);
+    if (gCache.__awgRuBypassCache && gCache.__awgRuBypassCache.file === RU_V4 && gCache.__awgRuBypassCache.mtimeMs === st.mtimeMs) {
       return gCache.__awgRuBypassCache.allowedStr;
     }
 
-    const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/).filter((x) => x && !x.includes(':'));
+    const lines = fs.readFileSync(RU_V4, 'utf8').split(/\r?\n/).filter((x) => x && !x.includes(':'));
     if (!lines.length) return NOLOCAL.join(', ');
 
     const protectedRanges = PROTECTED_VPN_CIDRS.map(parseCidrRange).filter((x): x is [number, number, number] => !!x);
@@ -246,7 +233,7 @@ export function buildRuBypassAllowedIps(): string {
     if (cur <= 0xffffffff) rangeToCidrs(cur, 0xffffffff, allowed);
 
     const allowedStr = allowed.length ? allowed.join(', ') : NOLOCAL.join(', ');
-    gCache.__awgRuBypassCache = { file, mtimeMs: st.mtimeMs, allowedStr, count: allowed.length };
+    gCache.__awgRuBypassCache = { file: RU_V4, mtimeMs: st.mtimeMs, allowedStr, count: allowed.length };
     return allowedStr;
   } catch {
     return NOLOCAL.join(', ');
@@ -303,10 +290,9 @@ export async function updateRuList(): Promise<{ v4: number; v6?: number }> {
 export function ruInfo(): { exists: boolean; count: number; bypassCount: number; updatedAt: string | null } {
   const info = { exists: false, count: 0, bypassCount: 0, updatedAt: null as string | null };
   try {
-    const file = findRuV4File();
-    if (file) {
-      const st = fs.statSync(file);
-      const v4 = fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean).length;
+    if (fs.existsSync(RU_V4)) {
+      const st = fs.statSync(RU_V4);
+      const v4 = fs.readFileSync(RU_V4, 'utf8').split(/\r?\n/).filter(Boolean).length;
       buildRuBypassAllowedIps();
       info.exists = true;
       info.count = v4;
@@ -326,10 +312,9 @@ export function resolveAllowedIps(client: Client): string {
   if (mode === 'ru') return buildRuBypassAllowedIps();
   // Обратный режим ru_only: только российские IP через VPN (для поездок за границу при сервере в РФ)
   if (mode === 'ru_only') {
-    const file = findRuV4File();
-    if (file) {
+    if (fs.existsSync(RU_V4)) {
       try {
-        const list = fs.readFileSync(file, 'utf8').split(/\r?\n/).filter((x) => x && !x.includes(':'));
+        const list = fs.readFileSync(RU_V4, 'utf8').split(/\r?\n/).filter((x) => x && !x.includes(':'));
         if (list.length) return list.join(', ');
       } catch { /* noop */ }
     }

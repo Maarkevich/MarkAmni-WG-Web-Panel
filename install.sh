@@ -164,21 +164,43 @@ fi
 echo -e "  Панель: ${GREEN}${PANEL_PORT}/TCP${RESET}  |  AWG ${GREEN}${AWG_VERSION}${RESET}: ${GREEN}${AWG_PORT}/UDP${RESET}  |  Подсеть: ${GREEN}${AWG_SUBNET}${RESET}"
 echo ""
 
-# ── 1. Системные зависимости ──────────────────────────────────
-step "1/7 Установка системных зависимостей"
+# ── 1. Системные зависимости и авто-Swap для слабых VPS ───────
+step "1/7 Подготовка сервера и системных пакетов"
+
+ensure_low_ram_swap() {
+    local mem_mb swap_mb avail_mb
+    mem_mb=$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 2048)
+    swap_mb=$(awk '/SwapTotal/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 0)
+    avail_mb=$(df -Pm / | awk 'NR==2 {print $4}' 2>/dev/null || echo 0)
+
+    if (( mem_mb + swap_mb < 2048 )) && [[ ! -f /swapfile ]] && (( avail_mb >= 3072 )); then
+        info "Обнаружено мало памяти (${mem_mb} МБ RAM, ${swap_mb} МБ Swap). Создаю /swapfile (1536 МБ) для стабильной сборки..."
+        fallocate -l 1536M /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=1536 status=none
+        chmod 600 /swapfile
+        mkswap /swapfile >/dev/null 2>&1
+        swapon /swapfile 2>/dev/null || true
+        if ! grep -q '^/swapfile ' /etc/fstab 2>/dev/null; then
+            echo '/swapfile none swap sw 0 0' >> /etc/fstab
+        fi
+        sysctl -w vm.swappiness=20 >/dev/null 2>&1 || true
+        success "Swap 1536 МБ подключён"
+    fi
+}
+
+ensure_low_ram_swap
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq \
+apt-get install -y -qq --no-install-recommends \
     curl wget git unzip ca-certificates gnupg software-properties-common \
     iptables iptables-persistent netfilter-persistent \
-    iproute2 procps lsb-release \
+    iproute2 procps lsb-release openssl \
     2>&1 | grep -E "^\(Reading|Unpacking|Setting up" || true
 
 success "Системные пакеты установлены"
 
-# ── 2. AmneziaWG ──────────────────────────────────────────────
-step "2/7 Установка AmneziaWG"
+# ── 2. AmneziaWG и тюнинг UDP/BBR ─────────────────────────────
+step "2/7 Установка AmneziaWG и сетевая оптимизация"
 
 if ! command -v awg &>/dev/null; then
     apt-get install -y -qq "linux-headers-$(uname -r)" 2>/dev/null || true
@@ -190,9 +212,15 @@ else
     success "AmneziaWG уже установлен: $(awg --version 2>/dev/null | head -1)"
 fi
 
-echo "net.ipv4.ip_forward=1" > /etc/sysctl.d/99-awg.conf
-echo "net.ipv6.conf.all.forwarding=1" >> /etc/sysctl.d/99-awg.conf
-sysctl -p /etc/sysctl.d/99-awg.conf -q
+cat > /etc/sysctl.d/99-awg.conf << 'SYSCTL'
+net.ipv4.ip_forward=1
+net.ipv6.conf.all.forwarding=1
+net.core.default_qdisc=fq
+net.ipv4.tcp_congestion_control=bbr
+net.core.rmem_max=4194304
+net.core.wmem_max=4194304
+SYSCTL
+sysctl -p /etc/sysctl.d/99-awg.conf -q 2>/dev/null || true
 
 # ── 3. Node.js 20 ─────────────────────────────────────────────
 step "3/7 Установка Node.js 20"
@@ -247,14 +275,15 @@ WAN_IFACE=${WAN_IFACE}
 PANEL_DATA_DIR=${PANEL_DIR}/data/panel
 ENV
 
-info "Установка зависимостей..."
-bun install --frozen-lockfile >/dev/null 2>&1 || bun install >/dev/null 2>&1
+info "Установка облегчённых зависимостей..."
+bun install --no-save >/dev/null 2>&1 || bun install >/dev/null 2>&1
 
-info "Сборка Next.js..."
-bun run build
+info "Сборка Next.js (режим экономии памяти для слабых VPS)..."
+rm -rf .next
+NODE_OPTIONS="--max-old-space-size=768" NEXT_TELEMETRY_DISABLED=1 bun run build
 
-rm -rf node_modules
-success "Панель собрана"
+rm -rf node_modules /root/.bun/install/cache
+success "Панель собрана и кэши очищены"
 
 # ── 6. AmneziaWG (2.0 / 3.0 / 3.1) конфиг и запуск ────────────
 step "6/7 Настройка AmneziaWG ${AWG_VERSION}"
@@ -302,8 +331,8 @@ H4 = ${H4S}-$((H4S + H4D))
 I1 = ${I1_QUIC}
 ${EXTRA_31}
 
-PostUp = iptables -I FORWARD 1 -i %i -j ACCEPT; iptables -I FORWARD 1 -o %i -j ACCEPT; iptables -t nat -A POSTROUTING -s ${AWG_SUBNET} -o ${WAN_IFACE} -j MASQUERADE; iptables -t mangle -I FORWARD 1 -i %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu; iptables -t mangle -I FORWARD 1 -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
-PostDown = iptables -D FORWARD -i %i -j ACCEPT || true; iptables -D FORWARD -o %i -j ACCEPT || true; iptables -t nat -D POSTROUTING -s ${AWG_SUBNET} -o ${WAN_IFACE} -j MASQUERADE || true; iptables -t mangle -D FORWARD -i %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu || true; iptables -t mangle -D FORWARD -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu || true
+PostUp = iptables -I INPUT 1 -p udp --dport ${AWG_PORT} -j ACCEPT; iptables -I FORWARD 1 -i %i -j ACCEPT; iptables -I FORWARD 1 -o %i -j ACCEPT; iptables -t nat -A POSTROUTING -s ${AWG_SUBNET} -o ${WAN_IFACE} -j MASQUERADE; iptables -t mangle -I FORWARD 1 -i %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu; iptables -t mangle -I FORWARD 1 -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+PostDown = iptables -D INPUT -p udp --dport ${AWG_PORT} -j ACCEPT || true; iptables -D FORWARD -i %i -j ACCEPT || true; iptables -D FORWARD -o %i -j ACCEPT || true; iptables -t nat -D POSTROUTING -s ${AWG_SUBNET} -o ${WAN_IFACE} -j MASQUERADE || true; iptables -t mangle -D FORWARD -i %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu || true; iptables -t mangle -D FORWARD -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu || true
 AWG
     chmod 600 "$AWG_CONF"
 }
@@ -380,8 +409,10 @@ After=network.target awg-quick@${AWG_IFACE}.service
 Type=simple
 WorkingDirectory=${PANEL_DIR}
 EnvironmentFile=${PANEL_DIR}/.env
+Environment=NEXT_TELEMETRY_DISABLED=1
 Environment=PATH=/root/.bun/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-ExecStart=/root/.bun/bin/bun .next/standalone/server.js
+Nice=5
+ExecStart=/root/.bun/bin/bun --smol .next/standalone/server.js
 Restart=always
 RestartSec=5
 StandardOutput=journal

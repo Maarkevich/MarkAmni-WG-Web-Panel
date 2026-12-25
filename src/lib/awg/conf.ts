@@ -36,6 +36,7 @@ export function ipPrefix(subnet: string): string {
 export function buildServerConf(db: Db): string {
   const s = db.settings.server;
   const postUp = [
+    `iptables -I INPUT 1 -p udp --dport ${s.port} -j ACCEPT`,
     'iptables -I FORWARD 1 -i %i -j ACCEPT',
     'iptables -I FORWARD 1 -o %i -j ACCEPT',
     `iptables -t nat -A POSTROUTING -s ${s.subnet} -o ${s.wanIface} -j MASQUERADE`,
@@ -44,6 +45,7 @@ export function buildServerConf(db: Db): string {
   ].join('; ');
 
   const postDown = [
+    `iptables -D INPUT -p udp --dport ${s.port} -j ACCEPT || true`,
     'iptables -D FORWARD -i %i -j ACCEPT || true',
     'iptables -D FORWARD -o %i -j ACCEPT || true',
     `iptables -t nat -D POSTROUTING -s ${s.subnet} -o ${s.wanIface} -j MASQUERADE || true`,

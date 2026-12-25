@@ -18,7 +18,12 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
 // Next.js (Turbopack) может дублировать модули между роут-бандлами —
 // singleton-состояние базы храним в globalThis, чтобы все экземпляры
 // модуля видели одну и ту же базу (иначе записи затираются).
-const g = globalThis as unknown as { __awgDb?: Db; __awgSaveTimer?: ReturnType<typeof setTimeout> | null };
+const g = globalThis as unknown as {
+  __awgDb?: Db;
+  __awgSaveTimer?: ReturnType<typeof setTimeout> | null;
+  __awgLazyTimer?: ReturnType<typeof setTimeout> | null;
+  __awgHooks?: boolean;
+};
 
 function ensureDir() {
   fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -139,14 +144,31 @@ export function get(): Db {
 }
 
 export function persistNow() {
+  if (g.__awgLazyTimer) {
+    clearTimeout(g.__awgLazyTimer);
+    g.__awgLazyTimer = null;
+  }
   ensureDir();
   const tmp = DB_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(db, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, DB_FILE);
 }
 
-// Отложенная запись (не чаще раза в 400мс) — чтобы не убить диск VPS
+function ensureShutdownFlush() {
+  if (g.__awgHooks) return;
+  g.__awgHooks = true;
+  const flush = () => {
+    if (saveTimer || g.__awgSaveTimer || g.__awgLazyTimer) {
+      try { persistNow(); } catch { /* noop */ }
+    }
+  };
+  process.once('SIGTERM', flush);
+  process.once('SIGINT', flush);
+}
+
+// Отложенная запись (не чаще раза в 400мс) — для действий пользователя и аудита
 export function save() {
+  ensureShutdownFlush();
   if (saveTimer || g.__awgSaveTimer) return;
   const timer = setTimeout(() => {
     saveTimer = null;
@@ -155,6 +177,18 @@ export function save() {
   }, 400);
   saveTimer = timer;
   g.__awgSaveTimer = timer;
+}
+
+// Фоновая запись для высокочастотных счётчиков трафика (раз в 60с — ноль фризов I/O во время игр/стриминга)
+export function saveLazy(delayMs = 60000) {
+  ensureShutdownFlush();
+  if (saveTimer || g.__awgSaveTimer || g.__awgLazyTimer) return;
+  const timer = setTimeout(() => {
+    g.__awgLazyTimer = null;
+    try { persistNow(); } catch (e) { console.error('[store] Ошибка фонового сохранения:', (e as Error).message); }
+  }, delayMs);
+  if (typeof timer.unref === 'function') timer.unref();
+  g.__awgLazyTimer = timer;
 }
 
 export function jwtSecret(): string {
@@ -184,5 +218,5 @@ export function addTraffic(rx: number, tx: number) {
   // храним 90 дней
   const keys = Object.keys(d.traffic).sort();
   while (keys.length > 90) delete d.traffic[keys.shift() as string];
-  save();
+  saveLazy();
 }

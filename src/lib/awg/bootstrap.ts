@@ -70,7 +70,7 @@ export function bootstrap(): Promise<void> {
       store.persistNow();
       await seedDemoClients();
 
-      startTelemetry(2000);
+      startTelemetry();
       await awgctl.fetchStats();
       const gi = globalThis as unknown as { __awgTimers?: { stats?: ReturnType<typeof setInterval>; limits?: ReturnType<typeof setInterval> } };
       if (!gi.__awgTimers) gi.__awgTimers = {};

@@ -83,7 +83,7 @@ export default function ServerView({ state, setState, toast }: { state: PanelSta
   const [busy, setBusy] = useState<string>('');
   const [confText, setConfText] = useState('');
   const [showConf, setShowConf] = useState(false);
-  const [sniDomain, setSniDomain] = useState('cloudflare.com');
+  const [sniDomain, setSniDomain] = useState('ya.ru');
 
   // Состояние сканера портов
   const [portReport, setPortReport] = useState<PortScanReport | null>(null);
@@ -164,7 +164,7 @@ export default function ServerView({ state, setState, toast }: { state: PanelSta
     } catch (e) { toast((e as Error).message, 'error'); } finally { setBusy(''); }
   };
 
-  const genMask = async (mask: 'quic_sni' | 'quic_static' | 'sip') => {
+  const genMask = async (mask: 'quic_sni' | 'dns_ru' | 'amnezia_dns' | 'sip') => {
     setBusy('mask');
     try {
       const r = await api<{ obf: Obf; message: string }>('/api/server/obf', {
@@ -319,22 +319,36 @@ export default function ServerView({ state, setState, toast }: { state: PanelSta
           <span className="text-[11px] text-slate-500 ml-1">— поддержка AWG 1.5, 2.0, 3.0 и нового AWG 3.1 (RandomTrailers, DisableCookies, HeaderProtectionKey)</span>
         </div>
 
-        {/* Генератор QUIC v1 Initial / SIP (как в warp-generation-config) */}
+        {/* Генератор QUIC v1 Initial / DNS / SIP (с российскими доменами из белых списков) */}
         <div className="mx-4 mt-4 p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-2.5">
           <div className="flex items-center gap-2 text-[12px] font-semibold text-emerald-300">
             <Sparkles className="w-4 h-4" />
-            Генератор CPS-сигнатур I1/I2 (обход ТСПУ / DPI)
+            Генератор CPS-сигнатур I1/I2 (обход ТСПУ / мобильных операторов РФ)
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {['ya.ru', 'vk.com', 'ozon.ru', 'gosuslugi.ru', 'sberbank.ru', 'wildberries.ru', 'rutube.ru', 'mail.ru'].map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setSniDomain(d)}
+                className={`px-2 py-0.5 rounded-md font-mono text-[11px] border transition-colors ${
+                  sniDomain === d ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}>
+                {d}
+              </button>
+            ))}
           </div>
           <div className="flex flex-wrap items-end gap-2">
             <div className="flex-1 min-w-[200px]">
-              <Field label="SNI домен для QUIC v1 Initial (I1)" hint="напр. cloudflare.com, yandex.ru, ozon.ru, 4pda.to">
-                <input className={inputCls + ' font-mono'} value={sniDomain} onChange={(e) => setSniDomain(e.target.value)} placeholder="cloudflare.com" />
+              <Field label="Российский домен для маскировки I1 (НЕ используйте cloudflare!)" hint="пропускается провайдерами РФ на мобильном интернете и Wi-Fi">
+                <input className={inputCls + ' font-mono'} value={sniDomain} onChange={(e) => setSniDomain(e.target.value)} placeholder="ya.ru" />
               </Field>
             </div>
             <Btn variant="primary" onClick={() => void genMask('quic_sni')} disabled={busy === 'mask'}>
-              {busy === 'mask' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />} Сгенерировать QUIC SNI
+              {busy === 'mask' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />} QUIC SNI (РФ)
             </Btn>
-            <Btn onClick={() => void genMask('quic_static')} disabled={busy === 'mask'}>QUIC v1 (Вариант 1)</Btn>
+            <Btn onClick={() => void genMask('dns_ru')} disabled={busy === 'mask'}>DNS РФ (Amnezia 5.1)</Btn>
+            <Btn onClick={() => void genMask('amnezia_dns')} disabled={busy === 'mask'}>Amnezia 5.1 Стандарт</Btn>
             <Btn onClick={() => void genMask('sip')} disabled={busy === 'mask'}>SIP UDP (I1+I2)</Btn>
           </div>
         </div>

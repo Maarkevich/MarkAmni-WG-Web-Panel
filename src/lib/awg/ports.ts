@@ -62,14 +62,14 @@ export const COMMON_SCAN_PORTS: { port: number; proto: 'tcp' | 'udp'; note: stri
   { port: 9443, proto: 'tcp', note: 'Панель (альтернатива)' },
   { port: 2053, proto: 'tcp', note: 'Панель (Cloudflare порт)' },
   { port: 2083, proto: 'tcp', note: 'Панель (Cloudflare порт)' },
-  { port: 51820, proto: 'udp', note: 'WireGuard / AWG (по умолчанию)' },
-  { port: 51821, proto: 'udp', note: 'AWG (альтернатива)' },
-  { port: 55120, proto: 'udp', note: 'AWG (высокий порт)' },
+  { port: 51820, proto: 'udp', note: 'WireGuard (часто режется мобильными операторами РФ)' },
+  { port: 55424, proto: 'udp', note: 'AmneziaVPN 5.1 (порт AWG по умолчанию — рекомендуется)' },
+  { port: 3478, proto: 'udp', note: 'STUN / WebRTC звонки (отлично проходит мобильные сети)' },
   { port: 4433, proto: 'udp', note: 'AWG (маскировка под QUIC)' }
 ];
 
 const PANEL_CANDIDATES = [3080, 8880, 9443, 8080, 8443, 2053, 2083, 2087, 2096, 3090, 8090, 9080, 10443];
-const AWG_CANDIDATES = [51820, 4500, 500, 4433, 51821, 55120, 3478, 8854, 1701, 2408, 4198, 5279, 8742];
+const AWG_CANDIDATES = [4500, 55424, 500, 3478, 4433, 2408, 51820, 51821, 55120, 8854, 1701, 4198, 5279];
 
 function sh(bin: string, args: string[], timeout = 6000): Promise<string> {
   return new Promise((resolve, reject) => {

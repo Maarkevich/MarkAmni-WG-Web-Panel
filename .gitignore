@@ -55,8 +55,8 @@ server.log
 # AmneziaWG Panel runtime data (креденты и база не должны попадать в git)
 /data/panel/*
 !/data/panel/ru-ipv4.txt
-download/
-upload/
+/download/
+/upload/
 
 # Инфраструктура песочницы (не для GitHub)
 .zscripts/

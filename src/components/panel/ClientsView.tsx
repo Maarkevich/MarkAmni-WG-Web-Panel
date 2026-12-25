@@ -7,17 +7,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Plus, Search, Download, Trash2, Power, KeyRound, QrCode, Link2,
-  FileText, Pencil, Loader2, Users
+  FileText, Pencil, Loader2, Users, Route
 } from 'lucide-react';
 import { Card, Btn, Field, inputCls, Toggle, CopyBtn, Modal, StatusDot, Badge, Empty, Spinner } from './bits';
 import { api, bytes, fmtDate, ROUTING_TITLES, type ClientRow, type PanelState } from '@/lib/awg/client';
 
 interface Export {
+  clientId?: string;
   conf: string;
   vpn: string;
+  mihomo?: string;
   qr: string | null;
+  qrVpn?: string | null;
+  qrConf?: string | null;
   qrTooBig: boolean;
   filename: string;
+  mihomoFilename?: string;
   version: string;
 }
 
@@ -31,7 +36,8 @@ export default function ClientsView({ state, toast }: { state: PanelState | null
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<ClientRow | null>(null);
   const [exporting, setExporting] = useState<Export | null>(null);
-  const [exportTab, setExportTab] = useState<'conf' | 'qr' | 'vpn'>('conf');
+  const [exportTab, setExportTab] = useState<'vpn' | 'conf' | 'qr' | 'kotawg'>('vpn');
+  const [qrMode, setQrMode] = useState<'vpn' | 'conf'>('vpn');
   const [confirmDel, setConfirmDel] = useState<ClientRow | null>(null);
 
   const load = useCallback(async () => {
@@ -106,11 +112,11 @@ export default function ClientsView({ state, toast }: { state: PanelState | null
     } catch (e) { toast((e as Error).message, 'error'); } finally { setBusy(false); }
   };
 
-  const openExport = async (c: ClientRow, tab: 'conf' | 'qr' | 'vpn' = 'conf') => {
+  const openExport = async (c: ClientRow, tab: 'vpn' | 'conf' | 'qr' | 'kotawg' = 'vpn') => {
     setExportTab(tab);
     try {
       const r = await api<Export>(`/api/clients/${c.id}/export`);
-      setExporting(r);
+      setExporting({ ...r, clientId: c.id });
     } catch (e) { toast((e as Error).message, 'error'); }
   };
 
@@ -326,62 +332,129 @@ export default function ClientsView({ state, toast }: { state: PanelState | null
       </Modal>
 
       {/* Модалка экспорта */}
-      <Modal open={!!exporting} onClose={() => setExporting(null)} title="Конфигурация клиента" wide>
+      <Modal open={!!exporting} onClose={() => setExporting(null)} title="Подключение клиента" wide>
         {exporting && (
           <div className="space-y-3">
-            <div className="flex gap-1 bg-slate-950/60 border border-slate-800 rounded-xl p-1">
-              {([['conf', 'Файл .conf', <FileText key="a" className="w-3.5 h-3.5" />],
-                 ['qr', 'QR-код', <QrCode key="b" className="w-3.5 h-3.5" />],
-                 ['vpn', 'vpn:// для AmneziaVPN', <Link2 key="c" className="w-3.5 h-3.5" />]] as const).map(([k, label, icon]) => (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 bg-slate-950/60 border border-slate-800 rounded-xl p-1">
+              {([
+                ['vpn', 'vpn:// (Amnezia 5.1)', <Link2 key="c" className="w-3.5 h-3.5" />],
+                ['qr', 'QR-код', <QrCode key="b" className="w-3.5 h-3.5" />],
+                ['conf', 'Файл .conf', <FileText key="a" className="w-3.5 h-3.5" />],
+                ['kotawg', 'KotAWG / Mihomo', <Route key="d" className="w-3.5 h-3.5" />]
+              ] as const).map(([k, label, icon]) => (
                 <button key={k} onClick={() => setExportTab(k)}
-                  className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-lg text-[12px] font-medium transition-colors ${
+                  className={`inline-flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-[11.5px] font-medium transition-colors ${
                     exportTab === k ? 'bg-emerald-500/15 text-emerald-300' : 'text-slate-400 hover:text-slate-200'
                   }`}>
-                  {icon} <span className="hidden sm:inline">{label}</span>
+                  {icon} <span className="truncate">{label}</span>
                 </button>
               ))}
             </div>
 
-            {exportTab === 'conf' && (
-              <>
-                <pre className="conf max-h-72 overflow-auto bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-[11.5px] leading-relaxed font-mono text-slate-300 whitespace-pre-wrap break-all">{exporting.conf}</pre>
-                <div className="flex gap-2">
-                  <CopyBtn text={exporting.conf} label="Копировать конфиг" />
-                  <a href={`data:text/plain;charset=utf-8,${encodeURIComponent(exporting.conf)}`} download={exporting.filename}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 transition-colors">
-                    <Download className="w-3.5 h-3.5" /> Скачать .conf
-                  </a>
+            {exportTab === 'vpn' && (
+              <div className="space-y-2.5">
+                <p className="text-[12px] text-slate-400">
+                  Для <strong className="text-slate-200">AmneziaVPN 5.1.1.10+</strong>: нажмите «Копировать vpn:// ссылку», затем в AmneziaVPN нажмите «+» → «Вставить ключ/текст».
+                </p>
+                <input
+                  readOnly
+                  value={exporting.vpn}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onClick={(e) => e.currentTarget.select()}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-[11px] font-mono text-emerald-300 outline-none focus:border-emerald-500/60"
+                />
+                <div className="flex gap-2 flex-wrap items-center">
+                  <CopyBtn text={exporting.vpn} label="Копировать vpn:// ссылку" />
+                  {exporting.clientId && (
+                    <a href={`/api/clients/${exporting.clientId}/download?format=vpn`}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 transition-colors">
+                      <Download className="w-3.5 h-3.5" /> Скачать .vpn файл
+                    </a>
+                  )}
+                  <Badge tone="green">AmneziaVPN 5.1 совместимо</Badge>
                   <Badge tone="cyan">AWG {exporting.version}</Badge>
                 </div>
-              </>
+              </div>
+            )}
+
+            {exportTab === 'conf' && (
+              <div className="space-y-2.5">
+                <pre className="conf max-h-72 overflow-auto bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-[11.5px] leading-relaxed font-mono text-slate-300 whitespace-pre-wrap break-all">{exporting.conf}</pre>
+                <div className="flex gap-2 flex-wrap items-center">
+                  <CopyBtn text={exporting.conf} label="Копировать текст .conf" />
+                  {exporting.clientId ? (
+                    <a href={`/api/clients/${exporting.clientId}/download?format=conf`}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 transition-colors">
+                      <Download className="w-3.5 h-3.5" /> Скачать .conf
+                    </a>
+                  ) : null}
+                  <Badge tone="cyan">AWG {exporting.version}</Badge>
+                </div>
+              </div>
             )}
 
             {exportTab === 'qr' && (
               <div className="flex flex-col items-center gap-3 py-2">
-                {exporting.qr ? (
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setQrMode('vpn')}
+                    className={`px-3 py-1 rounded-lg text-[11px] font-medium border ${qrMode === 'vpn' ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-slate-950 border-slate-800 text-slate-400'}`}>
+                    Для AmneziaVPN 5.1 (vpn://)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQrMode('conf')}
+                    className={`px-3 py-1 rounded-lg text-[11px] font-medium border ${qrMode === 'conf' ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-slate-950 border-slate-800 text-slate-400'}`}>
+                    Для AmneziaWG (.conf)
+                  </button>
+                </div>
+                {(qrMode === 'vpn' ? (exporting.qrVpn || exporting.qr) : (exporting.qrConf || exporting.qr)) ? (
                   <>
-                    <img src={exporting.qr} alt="QR-код конфигурации" className="rounded-xl border border-slate-700 bg-white p-2 w-56 h-56" />
-                    <p className="text-[11px] text-slate-500 text-center max-w-xs">Откройте приложение AmneziaVPN → «+» → сканируйте QR-код</p>
+                    <img
+                      src={(qrMode === 'vpn' ? (exporting.qrVpn || exporting.qr) : (exporting.qrConf || exporting.qr))!}
+                      alt="QR-код конфигурации"
+                      className="rounded-xl border border-slate-700 bg-white p-2 w-60 h-60"
+                    />
+                    <p className="text-[11px] text-slate-400 text-center max-w-xs">
+                      Откройте {qrMode === 'vpn' ? 'AmneziaVPN 5.1' : 'AmneziaWG'} на телефоне → «+» → отсканируйте QR-код
+                    </p>
                   </>
                 ) : (
                   <p className="text-[12px] text-amber-300 text-center max-w-xs">
-                    Конфиг слишком велик для QR (используется список geoip:ru). Скачайте .conf или используйте ссылку vpn://
+                    Конфиг слишком велик для QR (используется большой список подсетей). Скачайте .conf или скопируйте ссылку vpn://
                   </p>
                 )}
               </div>
             )}
 
-            {exportTab === 'vpn' && (
-              <>
-                <p className="text-[12px] text-slate-400">
-                  Скопируйте ссылку и вставьте в AmneziaVPN: «+» → «Вставить из буфера». Подходит для передачи через мессенджеры.
-                </p>
-                <pre className="max-h-40 overflow-auto bg-slate-950 border border-slate-800 rounded-xl p-3 text-[10.5px] font-mono text-emerald-300/90 break-all whitespace-pre-wrap">{exporting.vpn}</pre>
-                <div className="flex gap-2 flex-wrap">
-                  <CopyBtn text={exporting.vpn} label="Копировать vpn:// ссылку" />
-                  <Badge tone="green">Импорт в 1 клик</Badge>
+            {exportTab === 'kotawg' && (
+              <div className="space-y-3">
+                <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3 text-[11.5px] text-slate-300 space-y-1.5">
+                  <p className="font-semibold text-emerald-300">Умное разделение трафика RU + AI (интеграция решений KotAWG)</p>
+                  <p className="text-slate-400">
+                    • <strong className="text-slate-200">Вариант 1 (ПК Windows/macOS с AmneziaVPN 5.1):</strong> импортируйте вкладку <code>vpn://</code> в AmneziaVPN, отключите в нём Kill Switch и запустите программу{' '}
+                    <a href="https://github.com/atXKot/KotAWG/releases" target="_blank" rel="noreferrer" className="text-cyan-300 underline">KotAWG</a> в режиме «AmneziaVPN+RU».
+                  </p>
+                  <p className="text-slate-400">
+                    • <strong className="text-slate-200">Вариант 2 (готовый профиль Mihomo / Clash Verge / FlClash):</strong> скачайте YAML ниже — все банки РФ, Госуслуги и маркетплейсы пойдут напрямую, а YouTube, Google, ChatGPT, Claude и Gemini — строго через ваш AWG без утечек DNS!
+                  </p>
                 </div>
-              </>
+                {exporting.mihomo && (
+                  <>
+                    <pre className="conf max-h-56 overflow-auto bg-slate-950 border border-slate-800 rounded-xl p-3 text-[11px] font-mono text-slate-300 whitespace-pre-wrap break-all">{exporting.mihomo}</pre>
+                    <div className="flex gap-2 flex-wrap items-center">
+                      <CopyBtn text={exporting.mihomo} label="Копировать Mihomo YAML" />
+                      {exporting.clientId && (
+                        <a href={`/api/clients/${exporting.clientId}/download?format=yaml`}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 transition-colors">
+                          <Download className="w-3.5 h-3.5" /> Скачать .yaml (RU+AI)
+                        </a>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
             )}
           </div>
         )}

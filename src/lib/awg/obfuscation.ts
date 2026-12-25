@@ -1,95 +1,139 @@
 // ============================================
-// obfuscation.ts — параметры обфускации AWG 1.5 / 2.0 / 3.1
-//
-// Спецификация AmneziaWG:
-//  Jc  1..128 (рек. 4..12)      — количество мусорных пакетов перед handshake
-//  Jmin/Jmax — размер мусора, Jmax > Jmin < 1280 (рек. 8 / 80)
-//  S1  ≤1132, S2 ≤1188 (рек. 15..150), правило S1 + 56 !== S2
-//  S3/S4 — префиксы Cookie/Data (2.0+), при HeaderProtectionKey S1..S4 ≥ 12
-//  H1..H4 — уникальные (1.x — числа; 2.0+/3.x — диапазоны без пересечений)
-//  I1..I5 — CPS-сигнатуры маскировки (имитация QUIC/DNS), 2.0+
-//  3.1: HeaderProtectionKey (32B base64), ContentPaddingAddition, таймеры
+// obfuscation.ts — параметры обфускации AWG 1.5 / 2.0 / 3.0 / 3.1
+// Строго соответствует проверкам AmneziaVPN 5.1.1.10 (awgProtocolConfig.cpp / protocolConstants.h):
+//  - S1, S2 ∈ 15..130 (лимит клиента ≤ 150)
+//  - S3 ∈ 15..60 (лимит клиента cookieReplyPacketJunkSizeMax = 64!)
+//  - S4 ∈ 15..60 (≥ 12 для HeaderProtectionKey)
+//  - Уникальность размеров всех 4 типов пакетов: 148+S1, 92+S2, 64+S3, 32+S4 не должны совпадать!
+//  - H1..H4 — непересекающиеся диапазоны (для 2.0+) или уникальные числа (1.5)
+//  - I1 — компактный QUIC v1 Initial с RU whitelisted SNI (ya.ru/vk.com/ozon.ru) или DNS/SIP
 // ============================================
 import crypto from 'crypto';
 import type { AwgVersion, ObfParams } from './types';
 import { defaultObf } from './store';
-import { generateQuicI1, I1_WARP_QUIC_STATIC, I1_SIP_INVITE, I2_SIP_TRYING } from './quic';
+import {
+  generateQuicI1,
+  generateDnsI1,
+  I1_AMNEZIA_DNS_DEFAULT,
+  I1_SIP_INVITE,
+  I2_SIP_TRYING
+} from './quic';
 
-export const I1_QUIC_DEFAULT = I1_WARP_QUIC_STATIC;
+export const I1_QUIC_DEFAULT = I1_AMNEZIA_DNS_DEFAULT;
 export const I2_QUIC_DEFAULT = '';
+
+const MSG_INIT = 148;
+const MSG_RESP = 92;
+const MSG_COOKIE = 64;
+const MSG_TRANSPORT = 32;
 
 function ri(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1)) + min;
 }
 
-// Уникальное непересекающееся число/диапазон для H-заголовков
+// Проверка коллизии итоговых размеров пакетов (точная копия AwgProtocolConfig::isPacketSizeEqual из AmneziaVPN 5.1.1.10)
+export function hasPacketSizeCollision(s1: number, s2: number, s3 = 0, s4 = 0, checkV2 = true): boolean {
+  const initSize = MSG_INIT + s1;
+  const respSize = MSG_RESP + s2;
+  if (initSize === respSize) return true;
+  if (!checkV2) return false;
+  const cookieSize = MSG_COOKIE + s3;
+  const transportSize = MSG_TRANSPORT + s4;
+  const sizes = [initSize, respSize, cookieSize, transportSize];
+  return new Set(sizes).size !== sizes.length;
+}
+
+// Уникальные непересекающиеся числа/диапазоны для H1..H4 (упорядоченные по возрастанию, как в AmneziaVPN)
 function genHeaders(asRanges: boolean): { H1: string; H2: string; H3: string; H4: string } {
-  const taken: [number, number][] = [];
-  const alloc = (): string => {
-    for (let attempt = 0; attempt < 500; attempt++) {
-      const start = ri(100000, 2100000000 - 300000);
-      const end = asRanges ? start + ri(50000, 250000) : start;
-      if (taken.some(([s, e]) => !(end + 1000 < s || start > e - 1000))) continue;
-      taken.push([start, end]);
-      return asRanges ? `${start}-${end}` : String(start);
+  if (!asRanges) {
+    const base = ri(100000, 400000000);
+    return {
+      H1: String(base),
+      H2: String(base + ri(1000000, 50000000)),
+      H3: String(base + ri(60000000, 150000000)),
+      H4: String(base + ri(160000000, 300000000))
+    };
+  }
+  const bands: [number, number][] = [
+    [100000000, 350000000],
+    [400000000, 750000000],
+    [800000000, 1250000000],
+    [1300000000, 1900000000]
+  ];
+  const out = bands.map(([lo, hi]) => {
+    const start = ri(lo, hi - 300000);
+    const end = start + ri(50000, 200000);
+    return `${start}-${end}`;
+  });
+  return { H1: out[0], H2: out[1], H3: out[2], H4: out[3] };
+}
+
+function genUniquePadding(v2: boolean): { S1: number; S2: number; S3: number; S4: number } {
+  for (let attempt = 0; attempt < 500; attempt++) {
+    const S1 = ri(15, 110);
+    const S2 = ri(15, 110);
+    const S3 = v2 ? ri(15, 60) : 0; // <= 64 (cookieReplyPacketJunkSizeMax в AmneziaVPN 5.1.1.10)
+    const S4 = v2 ? ri(15, 48) : 0; // >= 12 для HeaderProtectionKey, небольшой оверхед на транспорт
+    if (!hasPacketSizeCollision(S1, S2, S3, S4, v2) && S1 !== S2 && (!v2 || S3 !== S4)) {
+      return { S1, S2, S3, S4 };
     }
-    return String(ri(1000000, 2000000000));
-  };
-  return { H1: alloc(), H2: alloc(), H3: alloc(), H4: alloc() };
+  }
+  return { S1: 24, S2: 38, S3: 20, S4: 16 }; // 172, 130, 84, 48 — все уникальны
 }
 
-function genBase() {
-  const Jc = ri(4, 12);
-  const Jmin = ri(8, 40);
-  const Jmax = Math.min(1279, Jmin + ri(60, 160));
-  const S1 = ri(15, 150);
-  let S2: number;
-  do { S2 = ri(15, 150); } while (S1 + 56 === S2 || S1 === S2);
-  return { Jc, Jmin, Jmax, S1, S2 };
-}
-
-// Генерация случайных диапазонов таймеров и паддинга AWG 3.0 / 3.1 (как в warp-generation-config)
+// Случайные диапазоны таймеров и паддинга AWG 3.0 / 3.1 (совместимы с AmneziaVPN 5.1.1.10)
 export function randomAwg3Timers() {
   const rng = (minLow: number, minHigh: number, maxLow: number, maxHigh: number) =>
     `${ri(minLow, minHigh)}-${ri(maxLow, maxHigh)}`;
   return {
-    ContentPaddingAddition: rng(5, 49, 50, 110),
-    MaxHandshakeAttempts: rng(5, 24, 25, 40),
-    KeepaliveTimeout: rng(5, 10, 11, 25),
-    RejectAfterTime: rng(50, 99, 100, 200),
-    RekeyAfterTime: rng(50, 99, 100, 150),
-    RekeyTimeout: rng(3, 9, 10, 15)
+    ContentPaddingAddition: rng(10, 35, 50, 100),
+    MaxHandshakeAttempts: rng(12, 16, 18, 25),
+    KeepaliveTimeout: rng(5, 9, 12, 20),
+    RejectAfterTime: rng(150, 165, 175, 196),
+    RekeyAfterTime: rng(100, 115, 120, 135),
+    RekeyTimeout: rng(3, 5, 7, 10)
   };
 }
 
 // Генерация полного набора параметров под версию протокола (1.5 / 2.0 / 3.0 / 3.1)
-export function generate(version: AwgVersion = '2.0', opts?: { sni?: string; maskType?: 'quic_sni' | 'quic_static' | 'sip'; useHpk?: boolean }): ObfParams {
-  const base = genBase();
+export function generate(
+  version: AwgVersion = '3.1',
+  opts?: { sni?: string; maskType?: 'quic_sni' | 'dns_ru' | 'amnezia_dns' | 'quic_static' | 'sip'; useHpk?: boolean }
+): ObfParams {
   const obf = defaultObf(version);
-  Object.assign(obf, base);
+  const isV2Plus = version !== '1.5';
+  const pad = genUniquePadding(isV2Plus);
+
+  obf.Jc = ri(4, 7);
+  obf.Jmin = ri(10, 25);
+  obf.Jmax = obf.Jmin + ri(30, 55);
+  obf.S1 = pad.S1;
+  obf.S2 = pad.S2;
 
   if (version === '1.5') {
+    obf.S3 = '';
+    obf.S4 = '';
     Object.assign(obf, genHeaders(false));
     obf.MTU = 1280;
     return obf;
   }
 
-  // 2.0 / 3.0 / 3.1: S3, S4, диапазоны H, рабочие CPS-сигнатуры I1-I2 (QUIC SNI / QUIC v1 / SIP)
-  obf.Jc = ri(4, 8);
-  obf.Jmin = ri(10, 30);
-  obf.Jmax = Math.min(1279, obf.Jmin + ri(40, 80));
-  obf.S3 = ri(15, 120);
-  do { obf.S4 = ri(15, 120); } while (obf.S3 === obf.S4);
+  obf.S3 = pad.S3;
+  obf.S4 = pad.S4;
   Object.assign(obf, genHeaders(true));
 
   const maskType = opts?.maskType || 'quic_sni';
   if (maskType === 'sip') {
     obf.I1 = I1_SIP_INVITE;
     obf.I2 = I2_SIP_TRYING;
-  } else if (maskType === 'quic_static') {
-    obf.I1 = I1_WARP_QUIC_STATIC;
+  } else if (maskType === 'dns_ru') {
+    obf.I1 = generateDnsI1(opts?.sni || 'ya.ru').i1;
+    obf.I2 = '';
+  } else if (maskType === 'amnezia_dns') {
+    obf.I1 = I1_AMNEZIA_DNS_DEFAULT;
     obf.I2 = '';
   } else {
+    // По умолчанию: компактный RFC 9000 QUIC v1 Initial с российским доменом (ya.ru / vk.com / ozon.ru)
     const q = generateQuicI1(opts?.sni);
     obf.I1 = q.i1;
     obf.I2 = '';
@@ -101,14 +145,9 @@ export function generate(version: AwgVersion = '2.0', opts?: { sni?: string; mas
   }
 
   if (version === '3.1') {
-    // AWG 3.1: HeaderProtectionKey (32 байта base64, требует S1..S4 >= 12) + RandomTrailers + DisableCookies
     if (opts?.useHpk !== false) {
       obf.HeaderProtectionKey = crypto.randomBytes(32).toString('base64');
     }
-    obf.S1 = Math.max(obf.S1, 15);
-    obf.S2 = Math.max(obf.S2, 15);
-    obf.S3 = Math.max(Number(obf.S3) || 15, 15);
-    obf.S4 = Math.max(Number(obf.S4) || 15, 15);
     obf.RandomTrailers = 'on';
     obf.DisableCookies = 'on';
     obf.MTU = 1280;
@@ -116,7 +155,6 @@ export function generate(version: AwgVersion = '2.0', opts?: { sni?: string; mas
   return obf;
 }
 
-// Список полей, редактируемых в UI (по версиям)
 export const FIELDS = {
   common: ['Jc', 'Jmin', 'Jmax', 'S1', 'S2'],
   v2: ['S3', 'S4', 'I1', 'I2', 'I3', 'I4', 'I5'],
@@ -138,11 +176,18 @@ export function validate(obf: Partial<ObfParams> & { version?: string }): string
     return num(v);
   };
   const S1 = s('S1'), S2 = s('S2'), S3 = s('S3'), S4 = s('S4');
-  if (S1 !== null && (S1 < 0 || S1 > 1132)) errors.push('S1 должен быть 0..1132');
-  if (S2 !== null && (S2 < 0 || S2 > 1188)) errors.push('S2 должен быть 0..1188');
-  if (S1 !== null && S2 !== null && S1 + 56 === S2) errors.push('Правило AmneziaWG: S1 + 56 не должно равняться S2');
+  if (S1 !== null && (S1 < 0 || S1 > 150)) errors.push('S1 должен быть 0..150 (лимит AmneziaVPN 5.1)');
+  if (S2 !== null && (S2 < 0 || S2 > 150)) errors.push('S2 должен быть 0..150 (лимит AmneziaVPN 5.1)');
+  if (S3 !== null && (S3 < 0 || S3 > 64)) errors.push('S3 должен быть 0..64 (лимит AmneziaVPN 5.1)');
+  if (S4 !== null && (S4 < 0 || S4 > 150)) errors.push('S4 должен быть 0..150');
 
-  // Проверка диапазонов/уникальности H1-H4
+  const isV2Plus = obf.version !== '1.5' && (S3 !== null || S4 !== null);
+  if (S1 !== null && S2 !== null) {
+    if (hasPacketSizeCollision(S1, S2, S3 ?? 0, S4 ?? 0, isV2Plus)) {
+      errors.push('Коллизия размеров пакетов AmneziaWG: значения 148+S1, 92+S2, 64+S3 и 32+S4 должны быть все разными');
+    }
+  }
+
   const parseH = (v: unknown): [number, number] | null => {
     const str = String(v ?? '').trim();
     if (/^\d+$/.test(str)) return [num(str), num(str)];
@@ -165,7 +210,6 @@ export function validate(obf: Partial<ObfParams> & { version?: string }): string
     }
   }
 
-  // 3.1: HeaderProtectionKey требует S1..S4 >= 12
   const hasHP = String(obf.HeaderProtectionKey || '').trim() !== '';
   if (hasHP) {
     if (obf.version !== '3.1') errors.push('HeaderProtectionKey доступен только в AmneziaWG 3.1');
@@ -181,7 +225,6 @@ export function validate(obf: Partial<ObfParams> & { version?: string }): string
   return errors;
 }
 
-// Строки конфига с параметрами обфускации для данной версии
 export function confLines(obf: ObfParams): string {
   const v = obf.version || '1.5';
   const lines = [
@@ -221,5 +264,5 @@ export function confLines(obf: ObfParams): string {
 
 export function mtu(obf: ObfParams): number {
   const v = Number(obf.MTU);
-  return v > 0 ? v : (obf.version === '3.1' ? 1280 : 1420);
+  return v > 0 ? v : 1280;
 }

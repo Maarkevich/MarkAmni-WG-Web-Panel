@@ -16,14 +16,35 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const db = store.get();
   const c = db.clients.find((x) => x.id === id);
   if (!c) return err('Клиент не найден', 404);
+
   const text = conf.buildClientConf(db, c);
   const vpn = conf.buildVpnLink(db, c);
+  const mihomo = conf.buildMihomoYaml(db, c);
+
   let qr: string | null = null;
+  let qrVpn: string | null = null;
   try {
-    qr = await QRCode.toDataURL(text, { margin: 1, width: 520, color: { dark: '#020617', light: '#ffffff' } });
+    qr = await QRCode.toDataURL(text, { errorCorrectionLevel: 'L', margin: 1, width: 520, color: { dark: '#020617', light: '#ffffff' } });
   } catch {
-    // Конфиг слишком велик для QR (например, режим geoip:ru с тысячами подсетей)
     qr = null;
   }
-  return json({ conf: text, vpn, qr, qrTooBig: !qr, filename: `${c.name}.conf`, version: db.settings.server.obf.version });
+  try {
+    qrVpn = await QRCode.toDataURL(vpn, { errorCorrectionLevel: 'L', margin: 1, width: 520, color: { dark: '#020617', light: '#ffffff' } });
+  } catch {
+    qrVpn = null;
+  }
+
+  const safeName = c.name.replace(/[^\w.-]+/g, '_') || 'awg-client';
+  return json({
+    conf: text,
+    vpn,
+    mihomo,
+    qr: qr || qrVpn,
+    qrVpn,
+    qrConf: qr,
+    qrTooBig: !qr && !qrVpn,
+    filename: `${safeName}.conf`,
+    mihomoFilename: `${safeName}-kotawg-mihomo.yaml`,
+    version: db.settings.server.obf.version
+  });
 }

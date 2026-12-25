@@ -80,7 +80,7 @@ WAN_IFACE=$(ip route get 8.8.8.8 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="
 WAN_IFACE="${WAN_IFACE:-eth0}"
 
 DEFAULT_PANEL_PORT=$(find_free_port tcp 3080 8880 9443 8080 8443 2053 2083 3090)
-DEFAULT_AWG_PORT=$(find_free_port udp 51820 4500 500 4433 51821 55120 3478 8854)
+DEFAULT_AWG_PORT=$(find_free_port udp 4500 55424 500 3478 4433 51820 55120 8854)
 
 PANEL_PORT="${PANEL_PORT:-$DEFAULT_PANEL_PORT}"
 AWG_PORT="${AWG_PORT:-$DEFAULT_AWG_PORT}"
@@ -302,8 +302,8 @@ H4 = ${H4S}-$((H4S + H4D))
 I1 = ${I1_QUIC}
 ${EXTRA_31}
 
-PostUp = iptables -A FORWARD -i %i -j ACCEPT; iptables -A FORWARD -o %i -j ACCEPT; iptables -t nat -A POSTROUTING -o ${WAN_IFACE} -j MASQUERADE
-PostDown = iptables -D FORWARD -i %i -j ACCEPT; iptables -D FORWARD -o %i -j ACCEPT; iptables -t nat -D POSTROUTING -o ${WAN_IFACE} -j MASQUERADE
+PostUp = iptables -I FORWARD 1 -i %i -j ACCEPT; iptables -I FORWARD 1 -o %i -j ACCEPT; iptables -t nat -A POSTROUTING -s ${AWG_SUBNET} -o ${WAN_IFACE} -j MASQUERADE; iptables -t mangle -I FORWARD 1 -i %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu; iptables -t mangle -I FORWARD 1 -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+PostDown = iptables -D FORWARD -i %i -j ACCEPT || true; iptables -D FORWARD -o %i -j ACCEPT || true; iptables -t nat -D POSTROUTING -s ${AWG_SUBNET} -o ${WAN_IFACE} -j MASQUERADE || true; iptables -t mangle -D FORWARD -i %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu || true; iptables -t mangle -D FORWARD -o %i -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu || true
 AWG
     chmod 600 "$AWG_CONF"
 }
@@ -315,26 +315,30 @@ if [[ ! -f "$AWG_CONF" ]]; then
     HPK=$(openssl rand -base64 32)
 
     JC=$((RANDOM % 4 + 4))
-    JMIN=$((RANDOM % 20 + 10))
-    JMAX=$((JMIN + RANDOM % 40 + 40))
-    S1=$((RANDOM % 50 + 16))
-    S2=$((RANDOM % 50 + 16))
-    while (( S1 + 56 == S2 || S1 == S2 )); do S2=$((RANDOM % 50 + 16)); done
-    S3=$((RANDOM % 40 + 15))
-    S4=$((RANDOM % 40 + 15))
-    while (( S3 == S4 )); do S4=$((RANDOM % 40 + 15)); done
+    JMIN=$((RANDOM % 16 + 10))
+    JMAX=$((JMIN + RANDOM % 35 + 30))
+    # Гарантированно уникальные размеры пакетов (148+S1, 92+S2, 64+S3, 32+S4 все разные; S3 <= 60 для AmneziaVPN 5.1)
+    S1=$((RANDOM % 40 + 20))
+    S2=$((RANDOM % 40 + 20))
+    S3=$((RANDOM % 35 + 16))
+    S4=$((RANDOM % 25 + 15))
+    while (( 148+S1 == 92+S2 || 148+S1 == 64+S3 || 148+S1 == 32+S4 || 92+S2 == 64+S3 || 92+S2 == 32+S4 || 64+S3 == 32+S4 || S1 == S2 || S3 == S4 )); do
+        S2=$((RANDOM % 50 + 18))
+        S3=$((RANDOM % 40 + 15))
+        S4=$((RANDOM % 30 + 15))
+    done
 
     H1S=$(( (RANDOM * 32768 + RANDOM) % 200000000 + 100000000 ))
     H2S=$(( (RANDOM * 32768 + RANDOM) % 200000000 + 400000000 ))
-    H3S=$(( (RANDOM * 32768 + RANDOM) % 200000000 + 700000000 ))
-    H4S=$(( (RANDOM * 32768 + RANDOM) % 200000000 + 1000000000 ))
+    H3S=$(( (RANDOM * 32768 + RANDOM) % 200000000 + 800000000 ))
+    H4S=$(( (RANDOM * 32768 + RANDOM) % 200000000 + 1200000000 ))
     H1D=$((RANDOM % 150000 + 50000))
     H2D=$((RANDOM % 150000 + 50000))
     H3D=$((RANDOM % 150000 + 50000))
     H4D=$((RANDOM % 150000 + 50000))
 
-    # Проверенный RFC 9000 QUIC v1 Initial пакет (из warp-generation-config)
-    I1_QUIC="<b 0xc5000000010826d86f66ad7ce163000044d0281711d7710685a10bafa4d241fe2c9bf06b04d70fe08bf8179abba90d0b6a9669fe8afae5600934c2da89bcbd3c5546914323abe59e17963d18214487c24351a70f9e249d46481879825301cd0e271277d7461827f2237b6ddfda7becd1402ab7520c61bf00089f5539dea5080f287906faa23ca79ed139baa90ca7362038477e9947194c2e7285e649bd4072f5caad7a09e18ccac98a8e5d128ceb389274ec4ec83ad2df56c7bcf6f31ac46915a7d793983af1a09e7c14857efcd67f66b7c6c7caec9bfb94ce69eda984acf7d03418ffde28dfc83564b0fbd9c87da81a7c3a7d92aefb99ce6b839fb034c68f35b5c9a1c65d14e1db5d8431224f4fc46f2ff65805c69d4e6fd63b7980a938f6338ab4f5716b17730e718128fd03023cbe67e8a2333a65b9136a1a546070f62e202cd65b000fa46d8c78161fc13d231c336116bc13bcc6af8b1bce505cb47541b0b4e92ba9bc6fc1e33be808d39c97d21722cb6d13a24ab2438c6527495bded7173337a96db10e7c7cb0dff3855dba80665ff5a8f371d4d4dcb8bfbc5d51c9c882b21381c0c18b95e5372138a4c21d52255528ce197fbeb16e2d582a47cc9e19bdb50ac8df0c8984a0b302bb6e3076c26532d264a73bd3fb169d16b0ce290ed1ccb0b7b8f9030e6631ddeb5f26c69a115c89535bdacb2ce8b452d1ced9f9a89c36592bfabf4d7d037f7ed1acc846e42a7649d2abe188b10a8f3bd5b85b22b0509cb4f5ce0d43895ce52b4ca13828210ef6cf71f6cd3b6372a54ee2a49c7eee576b79f9dec4547fe91fc156d57ab0ccbfd727ebe0a825e22ce4c1a002b148481e9654db6cd53b1c24a690772e23dcf5a4c5a4fb955adfc0532d7ca36ab577929db56865b1ecb89667f5289ff0a9824d4c28045b95c06edae09429d80d2d2badc30a19acbe7e82a56ba99fb3e3238ee1e72a2445910be5d28b59337194b29256288c3ad2808f435dd46bebd9b0ccd1e7c4d0f8df811c80baa0d2f6b351e793308498bc30e5dbcab406e23776e22d97ce4ab5e963d0676e376baa13ae43d25c0d3bea1b4798afabadd78709768b9de5deba8217d744f5958d44cacf42d7ea3733375df16cded5701c6c8e8db8416c440aa1cb5db684a1a4f39e24038b90ddd35b1e5fa2c10a79180023c81b4e6bdcce0ed63357005e180b1312e5d4b33d292ca2e9bdbbae747ba15b4fc17e79d01b0c9329d201d5a64f7967832b67a8c673ca8f125c12be31d4fc22104f3e0621fa50ccc228d6bb688c3d2deb56ce547a700100b010d84d90878dc51fe67247e732ec6db944c6cec4b1608d71b0f8d471772bde6a153768fe53c9d2bf5a33630e8bdddffe8ae90ce852fb5263bd6a61df140b0fe114cca39a292e82ef0a7e4f4638b999e465e22c875bbd0310e275bb70e4f66d8da235d93011208d7dec3ead4e826d53518b53b600d30fc40ba74ebff0f6e5b99756f594827b4c18fa54d7840156b485d1c4246a78fea594fad626fb6fb7a40ecb6e3a4957a051a43bdd34ffb576dea0c55b7227df74bdd71ad9f2e28b24bee3aaafe8123f1794e7b9d67093fc1bea931f54453d9e8ceec8d568052d99a1cb2ab051ff496eaa4122156a8dd261a9da2db64c0e9555ac657794c9ff46e6c3eb7ea57dfd762033fc094e2449baf2ae5772829d0cadd95565c74015ced5bc1d559c99ec28e2799e47f0a53589cc936ce094f5e18fccd7c97ad8cff05346cf5588cbb7afa1e3>"
+    # Компактная DNS CPS-сигнатура под ya.ru в формате AmneziaVPN 5.1.1.10 (пропускается всеми операторами РФ)
+    I1_QUIC="<r 2><b 0x858000010001000000000279610272750000010001c00c000100010000012c00044d5837f2>"
 
     write_awg_conf "$AWG_VERSION"
     success "Конфиг AWG ${AWG_VERSION} создан (PublicKey: ${SERVER_PUB})"

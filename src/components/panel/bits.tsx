@@ -87,24 +87,62 @@ export function Toggle({ on, onChange, disabled }: { on: boolean; onChange?: () 
   );
 }
 
+export function copyToClipboardSync(text: string, container?: HTMLElement | null): boolean {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.top = '0';
+  ta.style.left = '0';
+  ta.style.width = '2em';
+  ta.style.height = '2em';
+  ta.style.padding = '0';
+  ta.style.border = 'none';
+  ta.style.outline = 'none';
+  ta.style.boxShadow = 'none';
+  ta.style.background = 'transparent';
+  ta.style.opacity = '0';
+  ta.style.zIndex = '-1';
+  const parent = container || document.body;
+  parent.appendChild(ta);
+  ta.focus();
+  ta.select();
+  ta.setSelectionRange(0, text.length);
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  ta.remove();
+  return ok;
+}
+
 export function CopyBtn({ text, label, className = '' }: { text: string; label?: string; className?: string }) {
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<'idle' | 'ok' | 'err'>('idle');
   return (
     <button
       type="button"
-      onClick={async () => {
-        try { await navigator.clipboard.writeText(text); } catch {
-          const ta = document.createElement('textarea');
-          ta.value = text; document.body.appendChild(ta); ta.select();
-          document.execCommand('copy'); ta.remove();
+      onClick={async (e) => {
+        const container = e.currentTarget.parentElement;
+        let ok = false;
+        if (typeof navigator !== 'undefined' && navigator.clipboard && window.isSecureContext) {
+          try {
+            await navigator.clipboard.writeText(text);
+            ok = true;
+          } catch {
+            ok = copyToClipboardSync(text, container);
+          }
+        } else {
+          ok = copyToClipboardSync(text, container);
         }
-        setDone(true);
-        setTimeout(() => setDone(false), 1500);
+        setDone(ok ? 'ok' : 'err');
+        setTimeout(() => setDone('idle'), 1800);
       }}
       className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-slate-950/70 border border-slate-800 text-slate-300 hover:bg-slate-800 transition-colors ${className}`}
     >
-      {done ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-      {label ?? 'Копировать'}
+      {done === 'ok' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+      {done === 'ok' ? 'Скопировано!' : done === 'err' ? 'Выделите текст вручную' : (label ?? 'Копировать')}
     </button>
   );
 }

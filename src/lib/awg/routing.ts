@@ -1,7 +1,11 @@
 // ============================================
-// routing.ts — маршрутизация: geoip:ru список, пресеты AllowedIPs
-// geosite:ru (домены) для AWG реализуется через IP-подсети geoip:ru —
-// в WireGuard-маршрутизации работают только IP-правила AllowedIPs.
+// routing.ts — маршрутизация: geoip:ru список, пресеты AllowedIPs и правила из KotAWG
+// ВАЖНО для AmneziaVPN 5.1.1.10 (localsocketcontroller.cpp:185):
+//  - В режиме full используем ровно "0.0.0.0/0, ::/0" (совпадает с defaultAllowedIP в AmneziaVPN 5.1,
+//    включает встроенное раздельное туннелирование приложения и защиту от IPv6-утечек).
+//  - В кастомных режимах (nolocal / ru) передаём ТОЛЬКО IPv4-подсети (без IPv6!), так как в AmneziaVPN 5.1.1.10
+//    для не-дефолтных списков захардкожен isIpv6=false.
+//  - Как в KotAWG (presets.py), диапазон 100.64.0.0/10 НЕ исключаем из NOLOCAL, чтобы не ломать SmartDNS.
 // ============================================
 import fs from 'fs';
 import path from 'path';
@@ -21,22 +25,56 @@ const SOURCES_V6 = [
   'https://www.ipdeny.com/ipv6/ipaddresses/blocks/ru6.zone'
 ];
 
-// Исключение домашних/локальных сетей (RFC1918, CGNAT, link-local, мультикаст...)
+// Весь IPv4-интернет КРОМЕ локальных сетей RFC1918 (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16),
+// loopback (127.0.0.0/8), link-local (169.254.0.0/16) и multicast (224.0.0.0/3).
+// 100.64.0.0/10 сохранён (решение из KotAWG: для внутренней работы CGNAT/SmartDNS AmneziaVPN).
 export const NOLOCAL = [
-  '0.0.0.0/5', '8.0.0.0/7', '11.0.0.0/8', '12.0.0.0/6', '16.0.0.0/4', '32.0.0.0/3',
-  '64.0.0.0/2', '128.0.0.0/3', '160.0.0.0/5', '168.0.0.0/6', '172.0.0.0/12',
+  '1.0.0.0/8', '2.0.0.0/7', '4.0.0.0/6', '8.0.0.0/7', '11.0.0.0/8', '12.0.0.0/6',
+  '16.0.0.0/4', '32.0.0.0/3', '64.0.0.0/2', '128.0.0.0/3', '160.0.0.0/5', '168.0.0.0/8',
+  '169.0.0.0/9', '169.128.0.0/10', '169.192.0.0/11', '169.224.0.0/12', '169.240.0.0/13',
+  '169.248.0.0/14', '169.252.0.0/15', '169.255.0.0/16', '170.0.0.0/7', '172.0.0.0/12',
   '172.32.0.0/11', '172.64.0.0/10', '172.128.0.0/9', '173.0.0.0/8', '174.0.0.0/7',
   '176.0.0.0/4', '192.0.0.0/9', '192.128.0.0/11', '192.160.0.0/13', '192.169.0.0/16',
   '192.170.0.0/15', '192.172.0.0/14', '192.176.0.0/12', '192.192.0.0/10', '193.0.0.0/8',
-  '194.0.0.0/7', '196.0.0.0/6', '200.0.0.0/5', '208.0.0.0/4',
-  // IPv6 без локальных диапазонов
-  '2000::/3'
+  '194.0.0.0/7', '196.0.0.0/6', '200.0.0.0/5', '208.0.0.0/4'
+];
+
+// Домены из KotAWG (presets.py) для генерации Mihomo / Clash.Meta конфига умной маршрутизации (RU мимо VPN, ИИ/Google/YouTube через VPN)
+export const KOTAWG_RU_DIRECT_SUFFIXES = [
+  'ru', 'su', 'xn--p1ai', 'xn--p1acf', 'xn--80adxhks',
+  'gosuslugi.ru', 'nalog.gov.ru', 'mos.ru', 'esia.gosuslugi.ru',
+  'sberbank.ru', 'sber.ru', 'tbank.ru', 'tinkoff.ru', 'alfabank.ru', 'vtb.ru', 'gazprombank.ru', 'raiffeisen.ru',
+  'ozon.ru', 'wildberries.ru', 'yandex.ru', 'ya.ru', 'vk.com', 'vk.me', 'mail.ru', 'avito.ru', 'kinopoisk.ru', '2gis.ru'
+];
+
+export const KOTAWG_AI_VPN_SUFFIXES = [
+  // Google, Gemini, YouTube (включая google.ru ПЕРЕД правилом .ru, чтобы не было утечек!)
+  'google.com', 'google.ru', 'googleapis.com', 'gstatic.com', 'googleusercontent.com', 'googlevideo.com',
+  'youtube.com', 'youtu.be', 'ggpht.com', 'gvt1.com', 'gvt2.com', '1e100.net', 'withgoogle.com',
+  'deepmind.com', 'deepmind.google', 'labs.google', 'notebooklm.google', 'notebooklm.google.com',
+  'ai.google.dev', 'gemini.google.com', 'aistudio.google.com', 'generativelanguage.googleapis.com',
+  // OpenAI / ChatGPT / Sora
+  'openai.com', 'chatgpt.com', 'oaistatic.com', 'oaiusercontent.com', 'sora.com', 'auth0.com',
+  // Anthropic / Claude
+  'anthropic.com', 'claude.ai', 'claude.com', 'claudeusercontent.com',
+  // Другие ИИ и популярные заблокированные сервисы
+  'perplexity.ai', 'midjourney.com', 'x.ai', 'grok.com', 'copilot.microsoft.com', 'cursor.sh', 'cursor.com',
+  'poe.com', 'elevenlabs.io', 'suno.com', 'suno.ai', 'runwayml.com', 'huggingface.co',
+  'instagram.com', 'cdninstagram.com', 'facebook.com', 'fbcdn.net', 'twitter.com', 'x.com', 'twimg.com',
+  'discord.com', 'discordapp.com', 'discord.gg', 'rutracker.org',
+  'dnsleaktest.com', 'ipleak.net', 'browserleaks.com', 'whoer.net'
+];
+
+export const KOTAWG_DOH_BLOCK_DOMAINS = [
+  'dns.google', 'dns.google.com', 'cloudflare-dns.com', 'chrome.cloudflare-dns.com',
+  'mozilla.cloudflare-dns.com', 'one.one.one.one', 'dns.quad9.net', 'doh.opendns.com',
+  'dns.adguard-dns.com', 'dns.adguard.com', 'dns.yandex.ru', 'common.dot.dns.yandex.net', 'dns.nextdns.io'
 ];
 
 export const MODES: Record<RoutingMode, { title: string; desc: string }> = {
-  full: { title: 'Полный туннель', desc: 'Весь трафик через VPN (0.0.0.0/0, ::/0)' },
-  ru: { title: 'Только Россия (geoip:ru)', desc: 'Через VPN идут только IP-адреса РФ — банк, госуслуги и т.п.' },
-  nolocal: { title: 'Без домашней сети', desc: 'Весь трафик через VPN, кроме локальной сети офиса/дома' },
+  full: { title: 'Полный туннель', desc: 'Весь трафик через VPN (0.0.0.0/0, ::/0) — рекомендуется для AmneziaVPN 5.1 и связки с KotAWG' },
+  ru: { title: 'Только Россия (geoip:ru)', desc: 'Через VPN идут только IPv4-адреса РФ — для доступа к банкам/Госуслугам из-за рубежа' },
+  nolocal: { title: 'Без домашней сети', desc: 'Весь IPv4-трафик через VPN, кроме локальной сети дома/офиса (совместимо с AmneziaVPN 5.1)' },
   custom: { title: 'Свой список', desc: 'AllowedIPs задаются вручную для каждого клиента' }
 };
 
@@ -92,10 +130,8 @@ export function ruInfo(): { exists: boolean; count: number; updatedAt: string | 
     if (fs.existsSync(RU_V4)) {
       const st = fs.statSync(RU_V4);
       const v4 = fs.readFileSync(RU_V4, 'utf8').split('\n').filter(Boolean).length;
-      let v6 = 0;
-      if (fs.existsSync(RU_V6)) v6 = fs.readFileSync(RU_V6, 'utf8').split('\n').filter(Boolean).length;
       info.exists = true;
-      info.count = v4 + v6;
+      info.count = v4;
       info.updatedAt = st.mtime.toISOString();
     }
   } catch { /* noop */ }
@@ -110,10 +146,10 @@ export function resolveAllowedIps(client: Client): string {
   if (mode === 'ru') {
     const list: string[] = [];
     try {
-      if (fs.existsSync(RU_V4)) list.push(...fs.readFileSync(RU_V4, 'utf8').split('\n').filter(Boolean));
-      if (fs.existsSync(RU_V6)) list.push(...fs.readFileSync(RU_V6, 'utf8').split('\n').filter(Boolean));
+      // Только IPv4 для совместимости с AmneziaVPN 5.1.1.10 (где в кастомных AllowedIPs isIpv6=false)
+      if (fs.existsSync(RU_V4)) list.push(...fs.readFileSync(RU_V4, 'utf8').split('\n').filter((x) => x && !x.includes(':')));
     } catch { /* noop */ }
-    if (!list.length) return '0.0.0.0/0, ::/0'; // список не загружен — полный туннель
+    if (!list.length) return '0.0.0.0/0, ::/0';
     return list.join(', ');
   }
   return client.allowedIps || '0.0.0.0/0, ::/0';

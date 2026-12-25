@@ -14,7 +14,7 @@ import { generateKeypair } from './keys';
 import * as awgctl from './awgctl';
 import * as conf from './conf';
 import * as obf from './obfuscation';
-import { generateQuicI1, I1_SIP_INVITE, I2_SIP_TRYING, I1_WARP_QUIC_STATIC } from './quic';
+import { generateQuicI1, generateDnsI1, I1_SIP_INVITE, I2_SIP_TRYING, I1_AMNEZIA_DNS_DEFAULT } from './quic';
 import { scanPorts } from './ports';
 import { bytes } from './format';
 import { snapshot } from './telemetry';
@@ -65,6 +65,7 @@ const BOT_COMMANDS = [
   { command: 'peer', description: 'Инфо о клиенте (/peer Имя)' },
   { command: 'add', description: 'Создать клиента (/add Имя [full|ru|nolocal])' },
   { command: 'key', description: 'Получить .conf, QR и vpn:// (/key Имя)' },
+  { command: 'clash', description: 'Профиль KotAWG/Mihomo RU+AI (/clash Имя)' },
   { command: 'on', description: 'Включить клиента (/on Имя)' },
   { command: 'off', description: 'Отключить клиента (/off Имя)' },
   { command: 'del', description: 'Удалить клиента (/del Имя)' },
@@ -95,7 +96,8 @@ const HELP = [
   '/peers — список всех клиентов',
   '/peer Имя — подробная карточка клиента',
   '/add Имя [full|ru|nolocal] — создать клиента + конфиг/QR',
-  '/key Имя — выслать .conf, QR и vpn:// клиента',
+  '/key Имя — выслать .conf, QR и vpn:// клиента (AmneziaVPN 5.1)',
+  '/clash Имя — выслать YAML-профиль Mihomo/Clash (умный роутинг KotAWG RU+AI)',
   '/on Имя | /off Имя — включить / отключить клиента',
   '/del Имя — удалить клиента',
   '/limit Имя ГБ — лимит трафика (0 = безлимит)',
@@ -257,10 +259,22 @@ async function sendClientConfig(chatId: string | number, client: Client) {
   const db = store.get();
   const text = conf.buildClientConf(db, client);
   const vpn = conf.buildVpnLink(db, client);
-  await sendDocumentRaw(chatId, Buffer.from(text, 'utf8'), `${client.name}.conf`, `Конфиг AmneziaWG для ${client.name}`);
-  const qr = await QRCode.toBuffer(text, { margin: 1, width: 512 });
-  await sendPhotoRaw(chatId, qr, 'QR-код для приложений AmneziaVPN / AmneziaWG');
-  await sendMessage(chatId, `Ссылка для AmneziaVPN:\n\`${vpn.slice(0, 3200)}\``);
+  await sendDocumentRaw(chatId, Buffer.from(text, 'utf8'), `${client.name}.conf`, `Конфиг AmneziaWG (${db.settings.server.obf.version}) для ${client.name}`);
+  try {
+    const qr = await QRCode.toBuffer(vpn, { errorCorrectionLevel: 'L', margin: 1, width: 520 });
+    await sendPhotoRaw(chatId, qr, 'QR-код для AmneziaVPN 5.1.1.10+ (vpn://)');
+  } catch {
+    try {
+      const qr = await QRCode.toBuffer(text, { errorCorrectionLevel: 'L', margin: 1, width: 520 });
+      await sendPhotoRaw(chatId, qr, 'QR-код (.conf) для AmneziaWG');
+    } catch { /* слишком большой конфиг при geoip:ru */ }
+  }
+  // Отправляем полную ссылку vpn:// без обрезки и без поломки спецсимволов Markdown
+  if (vpn.length <= 3900) {
+    await sendMessage(chatId, `🔑 Ключ для вставки в AmneziaVPN 5.1.1.10:\n\n${vpn}`, { parseMode: '' });
+  } else {
+    await sendDocumentRaw(chatId, Buffer.from(vpn, 'utf8'), `${client.name}.vpn`, 'Файл ключа vpn:// для AmneziaVPN 5.1');
+  }
 }
 
 async function sendDocumentRaw(chatId: string | number, buf: Buffer, filename: string, caption: string) {
@@ -544,6 +558,20 @@ async function dispatchCommand(chatId: string | number, cmd: string, args: strin
     return;
   }
 
+  if (cmd === '/clash') {
+    const c = findPeer(args);
+    if (!c) return void (await sendMessage(chatId, 'Клиент не найден. Использование: `/clash Имя`'));
+    const db = store.get();
+    const yaml = conf.buildMihomoYaml(db, c);
+    await sendDocumentRaw(
+      chatId,
+      Buffer.from(yaml, 'utf8'),
+      `${c.name}-kotawg-mihomo.yaml`,
+      `Умный роутинг KotAWG (RU мимо VPN + AI/Google/YouTube через AWG ${db.settings.server.obf.version})`
+    );
+    return;
+  }
+
   if (cmd === '/on' || cmd === '/off') {
     const c = findPeer(args);
     if (!c) return void (await sendMessage(chatId, 'Клиент не найден.'));
@@ -610,36 +638,41 @@ async function dispatchCommand(chatId: string | number, cmd: string, args: strin
       if (s.obf.version === '1.5') s.obf.version = '2.0';
       s.obf.I1 = q.i1;
       s.obf.I2 = '';
-      store.save();
+      store.persistNow();
       store.audit('server.obf.quic', 'telegram', `SNI: ${q.sni}`);
-      await sendMessage(chatId, `✅ Сгенерирован QUIC v1 Initial пакет (SNI: \`${q.sni}\`).\nВыполните /apply чтобы применить на сервере.`);
+      const res = await awgctl.applyConfig();
+      await sendMessage(chatId, `✅ Сгенерирован и применён QUIC v1 Initial (SNI: \`${q.sni}\`).\n${res.message}\nВыдайте обновлённые конфиги: /key Имя`);
       return;
     }
-    if (sub === 'quic1') {
+    if (sub === 'dns' || sub === 'quic1') {
       if (s.obf.version === '1.5') s.obf.version = '2.0';
-      s.obf.I1 = I1_WARP_QUIC_STATIC;
+      const d = parts[1] ? generateDnsI1(parts[1]) : { i1: I1_AMNEZIA_DNS_DEFAULT, domain: 'Amnezia 5.1 Default' };
+      s.obf.I1 = d.i1;
       s.obf.I2 = '';
-      store.save();
-      await sendMessage(chatId, '✅ Применён статический QUIC v1 пакет (Вариант 1). Выполните /apply.');
+      store.persistNow();
+      const res = await awgctl.applyConfig();
+      await sendMessage(chatId, `✅ Применена DNS-сигнатура (${d.domain}).\n${res.message}`);
       return;
     }
     if (sub === 'sip') {
       if (s.obf.version === '1.5') s.obf.version = '2.0';
       s.obf.I1 = I1_SIP_INVITE;
       s.obf.I2 = I2_SIP_TRYING;
-      store.save();
+      store.persistNow();
       store.audit('server.obf.mask', 'telegram', 'SIP INVITE/Trying');
-      await sendMessage(chatId, '✅ Применена SIP-маскировка (I1 + I2). Выполните /apply.');
+      const res = await awgctl.applyConfig();
+      await sendMessage(chatId, `✅ Применена SIP-маскировка (I1 + I2).\n${res.message}`);
       return;
     }
     if (['1.5', '2.0', '3.0', '3.1'].includes(sub)) {
       s.obf = obf.generate(sub as AwgVersion);
-      store.save();
+      store.persistNow();
       store.audit('server.obf.preset', 'telegram', `AWG ${sub}`);
-      await sendMessage(chatId, `✅ Переключено на *AWG ${sub}* с новыми параметрами.\nВыполните /apply и обновите конфиги клиентов.`);
+      const res = await awgctl.applyConfig();
+      await sendMessage(chatId, `✅ Переключено на *AWG ${sub}* и применено на сервере!\n${res.message}\nВыдайте клиентам новые конфиги: /key Имя`);
       return;
     }
-    await sendMessage(chatId, 'Доступно: `/obf`, `/obf quic [домен]`, `/obf sip`, `/obf 3.1`, `/obf 3.0`, `/obf 2.0`, `/obf 1.5`');
+    await sendMessage(chatId, 'Доступно: `/obf`, `/obf quic [ya.ru]`, `/obf dns [ya.ru]`, `/obf sip`, `/obf 3.1`, `/obf 3.0`, `/obf 2.0`, `/obf 1.5`');
     return;
   }
 
